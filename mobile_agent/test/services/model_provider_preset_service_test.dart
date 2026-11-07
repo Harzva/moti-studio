@@ -63,6 +63,10 @@ void main() {
         ModelProviderPresetService.routingModels(preset),
         ['deepseek-v4-flash', 'deepseek-v4-pro'],
       );
+      expect(
+        ModelProviderPresetService.visionRoutingModels(preset),
+        ['deepseek-v4-flash-vision-exp'],
+      );
       expect(ModelProviderPresetService.isAutoRouter(preset), true);
     });
   });

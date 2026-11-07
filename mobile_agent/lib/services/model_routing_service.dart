@@ -4,6 +4,8 @@ enum ModelRouteEndpoint {
   chat,
   agent,
   toolCall,
+  vision,
+  visionDecision,
 }
 
 enum ModelRouteReason {
@@ -12,6 +14,8 @@ enum ModelRouteReason {
   deepSeekAutoLongContextPro,
   deepSeekAutoComplexCodingPro,
   deepSeekAutoFailureRetryPro,
+  deepSeekAutoVisionFlash,
+  deepSeekAutoVisionDecisionPro,
 }
 
 class ModelRouteDecision {
@@ -104,6 +108,30 @@ class ModelRoutingService {
     }
 
     final candidates = ModelProviderPresetService.routingModels(preset);
+    if (endpoint == ModelRouteEndpoint.vision) {
+      final visionCandidates =
+          ModelProviderPresetService.visionRoutingModels(preset);
+      return ModelRouteDecision(
+        preset: preset,
+        endpoint: endpoint,
+        model: ModelProviderPresetService.deepSeekFlashVisionModel,
+        reason: ModelRouteReason.deepSeekAutoVisionFlash,
+        isAutoRoute: true,
+        canRetryWithPro: false,
+        candidates: visionCandidates,
+      );
+    }
+    if (endpoint == ModelRouteEndpoint.visionDecision) {
+      return ModelRouteDecision(
+        preset: preset,
+        endpoint: endpoint,
+        model: ModelProviderPresetService.deepSeekProModel,
+        reason: ModelRouteReason.deepSeekAutoVisionDecisionPro,
+        isAutoRoute: true,
+        canRetryWithPro: false,
+        candidates: candidates,
+      );
+    }
     final routeToProForContext = inputCharacters >= _longContextCharacters ||
         maxTokens >= _largeOutputTokens;
     if (routeToProForContext) {

@@ -323,6 +323,10 @@ class DeviceAutomationApprovalTicketStore {
     return ticket;
   }
 
+  /// Revokes only this live ticket; other sessions' pending actions survive.
+  /// Like approval, revocation is synchronous and can win the ticket only once.
+  DeviceAutomationApprovalTicket? revoke(String id) => consume(id);
+
   void clear() => _tickets.clear();
 
   void _removeExpired() {
@@ -777,6 +781,36 @@ class DeviceAutomationCoordinator {
     );
   }
 
+  DeviceAutomationExecution? declineApprovalTicket(
+    String ticketId, {
+    bool persistEvidence = true,
+  }) {
+    final ticket = approvalTickets.revoke(ticketId);
+    if (ticket == null) return null;
+    // Do not call healthCheck, classifyRisk, or execute on a user rejection.
+    // Retain only the existing redacted evidence contract, never the payload.
+    return _record(
+      ticket.request.copyWith(
+        approvalGranted: false,
+        approvalSource: 'agent_trace_user_decline',
+      ),
+      DateTime.now(),
+      DeviceAutomationProviderResult(
+        success: false,
+        data: {
+          'status': 'blocked',
+          'approvalDecision': 'declined',
+          'approvalTicket': ticket.toEvidenceJson(),
+        },
+        failureKind: 'approval_declined',
+        recoveryActions: const [
+          'No device action was sent. Observe again to request a new approval.',
+        ],
+      ),
+      persistEvidence: persistEvidence,
+    );
+  }
+
   Future<DeviceAutomationExecution?> executeApprovedTicket(
     String ticketId, {
     required String approvalId,
@@ -929,6 +963,8 @@ class DeviceAutomationCoordinator {
           'approvalTicket': Map<String, dynamic>.from(
             data['approvalTicket'] as Map,
           ),
+        if (data['approvalDecision'] == 'declined')
+          'approvalDecision': 'declined',
         'snapshotEvidence': {
           'preDigest': data['preSnapshotDigest'] ?? preSnapshot?['digest'],
           'postDigest': data['postSnapshotDigest'] ?? postSnapshot?['digest'],

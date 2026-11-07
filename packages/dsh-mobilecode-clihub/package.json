@@ -1,0 +1,29 @@
+{
+  "name": "dsh-mobilecode-clihub",
+  "version": "0.1.0",
+  "description": "Host-only, locally approved MobileCode CLI Hub GitHub repository reader for DSH",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": { ".": "./lib/index.js", "./package.json": "./package.json" },
+  "files": ["lib", "README.md"],
+  "engines": { "node": "^22.19.0 || >=24" },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "4.0.1",
+    "@deepseek-ai/dsh-tools": "0.1.1-rc.2",
+    "@deepseek-ai/schemastery": "3.18.1"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.0.1",
+    "@deepseek-ai/cordis-plugin-include": "1.0.6",
+    "@deepseek-ai/cordis-plugin-loader": "1.0.2",
+    "@deepseek-ai/dsh-tools": "0.1.1-rc.2",
+    "@deepseek-ai/dsh-system-prompt": "0.1.1-rc.2",
+    "@deepseek-ai/schemastery": "3.18.1"
+  },
+  "scripts": {
+    "test": "node --test test/bridge.test.mjs",
+    "test:runtime": "node --import ./scripts/runtime-resolution.mjs --test test/runtime.test.mjs",
+    "test:loader": "node --import ./scripts/runtime-resolution.mjs --test test/loader.test.mjs",
+    "preflight": "node scripts/preflight.mjs"
+  }
+}

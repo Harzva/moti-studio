@@ -19,6 +19,7 @@ class ModelProviderPresetService {
   static const tierFlowModel = 'auto';
   static const deepSeekFlashModel = 'deepseek-v4-flash';
   static const deepSeekProModel = 'deepseek-v4-pro';
+  static const deepSeekFlashVisionModel = 'deepseek-v4-flash-vision-exp';
   static const tuimaBaseUrl = 'http://127.0.0.1:8080/v1';
   // Routing resolves this sentinel to MobileCore's health.active_model before
   // every local request. It deliberately does not pin a GGUF model in
@@ -71,6 +72,14 @@ class ModelProviderPresetService {
           ],
         ModelProviderPreset.tierFlowAuto => const [tierFlowModel],
         _ => [model(preset)].where((value) => value.isNotEmpty).toList(),
+      };
+
+  static List<String> visionRoutingModels(ModelProviderPreset preset) =>
+      switch (preset) {
+        ModelProviderPreset.deepSeekAuto ||
+        ModelProviderPreset.deepSeek =>
+          const [deepSeekFlashVisionModel],
+        _ => const [],
       };
 
   static ModelProviderPreset detect({

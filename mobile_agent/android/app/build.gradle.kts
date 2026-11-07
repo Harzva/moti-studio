@@ -70,6 +70,12 @@ flutter {
 }
 
 dependencies {
+    constraints {
+        // Flutter's integration_test plugin exposes an old dynamic runner through
+        // the app runtime. Align it with the instrumentation runner without adding
+        // another production dependency.
+        implementation("androidx.test:runner:1.6.2")
+    }
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")

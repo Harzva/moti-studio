@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="MobileCode 2026-09-07 离线架构审计图与 Phone Use 验证边界">
+  <title>MobileCode 架构审计图 · 2026-09-07</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070b12;
+      --bg-2: #0c1320;
+      --panel: rgba(15, 25, 39, .94);
+      --panel-strong: #111d2e;
+      --line: #263752;
+      --line-soft: rgba(103, 137, 178, .22);
+      --ink: #eef6ff;
+      --muted: #9aacbf;
+      --cyan: #5ee7d0;
+      --blue: #72a7ff;
+      --purple: #bd9cff;
+      --amber: #ffca72;
+      --green: #8cf0a5;
+      --red: #ff8e9d;
+      --shadow: 0 22px 70px rgba(0, 0, 0, .28);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 10% 0%, rgba(73, 117, 207, .18), transparent 31rem),
+        radial-gradient(circle at 100% 18%, rgba(76, 223, 195, .08), transparent 28rem),
+        var(--bg);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.5;
+      padding: 24px;
+    }
+
+    a { color: var(--cyan); }
+    a:hover { color: #b7fff2; }
+    button { font: inherit; }
+    main { width: min(1280px, 100%); margin: 0 auto; }
+    .eyebrow {
+      color: var(--cyan);
+      font-size: 11px;
+      font-weight: 850;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 {
+      max-width: 880px;
+      margin-bottom: 10px;
+      font-size: clamp(30px, 5vw, 62px);
+      line-height: 1.02;
+      letter-spacing: -.035em;
+    }
+    h2 { margin-bottom: 8px; font-size: clamp(22px, 3vw, 32px); line-height: 1.08; }
+    h3 { margin-bottom: 6px; font-size: 16px; }
+    .muted { color: var(--muted); }
+    .small { color: var(--muted); font-size: 12px; }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 20px;
+      margin: 8px 0 28px;
+    }
+    .topbar p { max-width: 760px; color: var(--muted); font-size: 16px; }
+    .stamp {
+      min-width: 170px;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: rgba(10, 19, 31, .72);
+      box-shadow: var(--shadow);
+    }
+    .stamp strong { display: block; margin-top: 3px; color: var(--ink); font-size: 15px; }
+
+    .status-strip, .legend, .facts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .status-strip { margin: 16px 0 20px; }
+    .pill, .state {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 28px;
+      padding: 5px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(16, 27, 43, .8);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 760;
+    }
+    .pill::before, .state::before {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+      content: "";
+    }
+    .pill.good, .state.good { border-color: rgba(140, 240, 165, .35); color: var(--green); }
+    .pill.good::before, .state.good::before { background: var(--green); }
+    .pill.info, .state.info { border-color: rgba(114, 167, 255, .35); color: var(--blue); }
+    .pill.info::before, .state.info::before { background: var(--blue); }
+    .pill.warn, .state.warn { border-color: rgba(255, 202, 114, .4); color: var(--amber); }
+    .pill.warn::before, .state.warn::before { background: var(--amber); }
+    .pill.blocked, .state.blocked { border-color: rgba(255, 142, 157, .35); color: var(--red); }
+    .pill.blocked::before, .state.blocked::before { background: var(--red); }
+
+    .notice {
+      margin: 0 0 20px;
+      padding: 16px 18px;
+      border: 1px solid rgba(255, 202, 114, .36);
+      border-left: 4px solid var(--amber);
+      border-radius: 12px;
+      background: rgba(83, 61, 23, .25);
+    }
+    .notice strong { color: var(--amber); }
+    .notice p { margin: 5px 0 0; color: #e2d4b5; }
+
+    .panel {
+      padding: 20px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: linear-gradient(145deg, rgba(17, 29, 46, .96), rgba(10, 17, 28, .92));
+      box-shadow: var(--shadow);
+    }
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .panel-head p { margin: 0; max-width: 680px; color: var(--muted); }
+
+    .architecture {
+      display: grid;
+      gap: 12px;
+    }
+    .architecture > *, .panel, .panel-head > *, .topbar > * { min-width: 0; }
+    .panel, footer { overflow-wrap: anywhere; }
+    .connections { display: grid; gap: 8px; margin: 4px 0; }
+    .connections p { margin: 0; padding: 10px 12px; border-left: 3px solid var(--cyan); background: rgba(11, 36, 42, .28); font-size: 13px; color: var(--muted); }
+    .connections b { color: var(--ink); }
+    .lane {
+      display: grid;
+      grid-template-columns: 150px minmax(0, 1fr);
+      gap: 14px;
+      align-items: stretch;
+    }
+    .lane-label {
+      padding: 14px 12px;
+      border: 1px solid var(--line-soft);
+      border-radius: 12px;
+      background: rgba(9, 17, 28, .65);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .lane-label b { display: block; margin-bottom: 3px; color: var(--ink); font-size: 15px; }
+    .lane-content {
+      display: flex;
+      align-items: stretch;
+      gap: 9px;
+      min-width: 0;
+    }
+    .arrow {
+      display: grid;
+      place-items: center;
+      flex: 0 0 22px;
+      color: var(--cyan);
+      font-size: 22px;
+      font-weight: 900;
+    }
+    .module {
+      position: relative;
+      display: flex;
+      flex: 1 1 0;
+      flex-direction: column;
+      align-items: flex-start;
+      min-width: 0;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: rgba(20, 34, 53, .88);
+      color: var(--ink);
+      text-align: left;
+      cursor: pointer;
+      transition: transform .16s ease, border-color .16s ease, background .16s ease;
+    }
+    .module:hover, .module:focus-visible, .module.active {
+      border-color: var(--cyan);
+      background: rgba(27, 53, 68, .96);
+      outline: none;
+      transform: translateY(-2px);
+    }
+    .module .module-title { margin-bottom: 5px; font-weight: 850; }
+    .module .module-code { color: var(--blue); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; overflow-wrap: anywhere; }
+    .module .module-note { margin-top: 8px; color: var(--muted); font-size: 12px; }
+    .module .state { margin-top: auto; padding: 3px 7px; font-size: 10px; }
+    .module.ui { border-top: 3px solid var(--blue); }
+    .module.control { border-top: 3px solid var(--purple); }
+    .module.safe { border-top: 3px solid var(--amber); }
+    .module.runtime { border-top: 3px solid var(--cyan); }
+    .module.model { border-top: 3px solid #81d6ff; }
+    .module.external { border-top: 3px solid var(--green); }
+    .module.pending { border-top: 3px solid var(--red); }
+    .subflow {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      margin: 4px 0 2px 164px;
+      padding: 14px;
+      border: 1px dashed rgba(94, 231, 208, .38);
+      border-radius: 14px;
+      background: rgba(11, 36, 42, .28);
+    }
+    .subflow-title { grid-column: 1 / -1; color: var(--cyan); font-size: 12px; font-weight: 850; }
+    .substep {
+      position: relative;
+      padding: 11px 9px;
+      border: 1px solid var(--line-soft);
+      border-radius: 10px;
+      background: rgba(9, 18, 29, .74);
+      text-align: center;
+      font-size: 12px;
+    }
+    .substep::after {
+      position: absolute;
+      top: 50%;
+      right: -10px;
+      color: var(--cyan);
+      content: "→";
+      font-size: 16px;
+      font-weight: 900;
+    }
+    .substep:last-child::after { content: ""; }
+    .substep b { display: block; margin-bottom: 2px; color: var(--ink); }
+    .substep span { color: var(--muted); font-size: 10px; }
+    .flow-caption {
+      margin: 10px 0 0 164px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .details-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(280px, .72fr);
+      gap: 16px;
+      margin-top: 16px;
+    }
+    .detail-box, .evidence-box {
+      min-height: 230px;
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(9, 17, 28, .72);
+    }
+    .detail-box h3 { font-size: 20px; }
+    .detail-box p { color: var(--muted); }
+    .detail-box ul, .evidence-box ul { margin: 10px 0 0; padding-left: 20px; color: var(--muted); }
+    .detail-box li, .evidence-box li { margin: 5px 0; }
+    .code-links { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+    .code-link {
+      display: inline-block;
+      max-width: 100%;
+      padding: 5px 8px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: rgba(22, 38, 59, .72);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      overflow-wrap: anywhere;
+      text-decoration: none;
+    }
+    .evidence-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 16px;
+    }
+    .evidence-card {
+      padding: 14px;
+      border: 1px solid var(--line-soft);
+      border-radius: 12px;
+      background: rgba(11, 21, 34, .76);
+    }
+    .evidence-card strong { display: block; margin-bottom: 4px; color: var(--ink); }
+    .evidence-card p { margin: 0; color: var(--muted); font-size: 12px; }
+
+    .phone-use {
+      margin-top: 18px;
+      border-color: rgba(189, 156, 255, .35);
+    }
+    .phone-flow {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 15px;
+    }
+    .phone-step {
+      position: relative;
+      min-height: 105px;
+      padding: 12px 10px;
+      border: 1px solid rgba(189, 156, 255, .32);
+      border-radius: 12px;
+      background: rgba(38, 26, 68, .34);
+    }
+    .phone-step:not(:last-child)::after {
+      position: absolute;
+      top: 37px;
+      right: -11px;
+      z-index: 1;
+      color: var(--purple);
+      content: "→";
+      font-size: 19px;
+      font-weight: 900;
+    }
+    .phone-step .num { color: var(--purple); font-size: 11px; font-weight: 900; }
+    .phone-step strong { display: block; margin: 5px 0 3px; font-size: 14px; }
+    .phone-step span { color: var(--muted); font-size: 11px; }
+    .phone-foot {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .phone-foot div {
+      padding: 11px;
+      border-radius: 10px;
+      background: rgba(11, 20, 32, .7);
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .phone-foot strong { color: var(--ink); }
+
+    .matrix {
+      width: 100%;
+      table-layout: fixed;
+      border-collapse: collapse;
+      margin-top: 14px;
+      font-size: 13px;
+    }
+    .matrix th, .matrix td { padding: 11px 10px; border-bottom: 1px solid var(--line-soft); text-align: left; vertical-align: top; }
+    .matrix th { color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+    .matrix td:first-child { color: var(--ink); font-weight: 800; }
+    .matrix td { color: var(--muted); }
+    .matrix .state { white-space: nowrap; }
+    footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      margin: 20px 0 8px;
+      padding: 14px 2px 0;
+      border-top: 1px solid var(--line-soft);
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    @media (max-width: 920px) {
+      .topbar { flex-direction: column; }
+      .panel-head { flex-direction: column; align-items: flex-start; }
+      .stamp { width: 100%; }
+      .lane { grid-template-columns: 1fr; gap: 8px; }
+      .subflow, .flow-caption { margin-left: 0; }
+      .evidence-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .phone-flow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .phone-step:nth-child(3)::after { content: ""; }
+      .phone-step:nth-child(4)::after { content: "→"; }
+      .details-layout { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 760px) {
+      .subflow { grid-template-columns: 1fr; }
+      .substep::after { top: auto; right: auto; bottom: -14px; left: 50%; content: "↓"; }
+      .substep:last-child::after { content: ""; }
+    }
+    @media (max-width: 620px) {
+      body { padding: 14px; }
+      .panel { padding: 14px; border-radius: 13px; }
+      .lane-content { flex-direction: column; }
+      .arrow { min-height: 18px; transform: rotate(90deg); }
+      .subflow { grid-template-columns: 1fr; }
+      .substep::after { top: auto; right: auto; bottom: -14px; left: 50%; content: "↓"; }
+      .substep:last-child::after { content: ""; }
+      .evidence-grid, .phone-flow, .phone-foot { grid-template-columns: 1fr; }
+      .phone-step:not(:last-child)::after { top: auto; right: auto; bottom: -14px; left: 50%; content: "↓"; }
+      .phone-step:nth-child(3)::after, .phone-step:nth-child(4)::after { content: "↓"; }
+      .matrix { display: block; overflow-x: auto; white-space: nowrap; }
+      footer { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">MobileCode / Architecture Audit</div>
+        <h1>MobileCode 架构与 Phone Use 闭环</h1>
+        <p>本页是仓库内可离线打开的架构审计图。模块点击后会显示源码职责和相对路径；状态只按当前源码、已记录的 host/emulator 证据和 Redmi 实体机当前验收阶段分层，不把计划或历史证据写成真机通过。</p>
+      </div>
+      <div class="stamp">
+        <div class="eyebrow">Audit date</div>
+        <strong>2026-09-07</strong>
+        <span class="small">source: current working tree</span>
+      </div>
+    </header>
+
+    <div class="status-strip" aria-label="审计状态">
+      <span class="pill good">源码分层已存在</span>
+      <span class="pill info">host/mock focused evidence</span>
+      <span class="pill good">Redmi Android 11 / API 30 · APK 已安装启动 · Debug bridge 可达</span>
+      <span class="pill good">原生 Accessibility 假 fixture · 3 轮 passed</span>
+      <span class="pill good">Tools PhoneUse UI probe · Dry/Action passed · 6/6</span>
+      <span class="pill blocked">iOS Phone Use 需外部 XCTest</span>
+      <span class="pill warn">真实一次性审批卡 / 真实模型 / 第三方 App 仍待验</span>
+    </div>
+
+    <div class="notice">
+      <strong>读图提醒</strong>
+      <p>最新实测：Redmi Android 11 / API 30 已安装并启动 MobileCode 0.1.78+68；Debug bridge 可达，安装 base APK 的 SHA-256 与本地构建精确一致。用户已手动启用 MobileCode 无障碍，serviceConnected=true，前台 lifecycle=ready。原生 Accessibility 假餐厅 runner 连续 3 轮 passed（每轮 28 steps / 10 assertions，合计 84 steps / 30 assertions，即 10 项断言重复执行 3 次，并非 30 个独立 benchmark 任务）；原生 fixture 3 轮未截图、无真实商户、无真实账号、无支付或真实订单。Tools 抽屉路径下的 PhoneUseModeCard Dry probe passed，Action probe passed（Actions accepted 6/6、Set text=true，synthetic phone use probe）；这只覆盖可见按钮 → DartCoordinator → 原生动作 → 面板反馈，不经过真实一次性审批卡、真实模型或第三方 App。</p>
+      <p>“已实现”代表源码/平台通道/测试契约可定位；“有证据”按层分开：本次 Redmi 只宣称 APK 启动、Debug bridge、原生 Accessibility 假 fixture、Tools UI probe 和短探针结果，不等同 Flutter 真实审批卡、真实模型或第三方 App。UI 诊断另保存了 App 自身面板截图，仅供本地审阅、不是发布资产：<a href="../mobile_agent/qa-output/phone-use-takeout-redmi-20260907-01/phone-use-panel-clean-summary.png">summary</a>。首轮 action 曾在外部 uiautomator dump 并行时只接受 2/6；实测 dump 前后服务连接时间戳改变，Android UiAutomation 默认会抑制服务，避免并行诊断后复测 6/6 通过，不归因于 App 故障。初次启用时曾短暂处于 background_restricted，切回前台后 ready；settings/home/返回短探针均 ready，native global_home accepted，但这不代表长期后台或 15 分钟稳定性通过。Vision 当前有源码变更与 focused 测试入口，真实 provider、网络、设备和敏感流仍需单独验收。</p>
+    </div>
+
+    <section class="panel" aria-labelledby="architecture-title">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow">Layered system map</div>
+          <h2 id="architecture-title">分层架构与有向数据流</h2>
+        </div>
+        <p>点击模块查看对应代码。首行展示控制链，后两行列出并列能力；实际调用关系见下方三条数据流。</p>
+      </div>
+
+      <div class="architecture">
+        <div class="lane">
+          <div class="lane-label"><b>01 · 交互层</b>Flutter UI / state</div>
+          <div class="lane-content">
+            <button class="module ui" data-module="ui" aria-controls="module-detail">
+              <span class="module-title">Flutter UI + 会话状态</span>
+              <span class="module-code">main.dart · app.dart · screens/</span>
+              <span class="module-note">聊天、Mobile Use、预览、设置、设备状态与证据卡片</span>
+              <span class="state good">源码已实现</span>
+            </button>
+            <span class="arrow" aria-hidden="true">→</span>
+            <button class="module control" data-module="orchestration" aria-controls="module-detail">
+              <span class="module-title">Agent Loop / Orchestrator</span>
+              <span class="module-code">agent_loop_controller.dart</span>
+              <span class="module-note">模型请求 → typed tool call → observation → 下一轮或报告</span>
+              <span class="state good">结构化循环</span>
+            </button>
+            <span class="arrow" aria-hidden="true">→</span>
+            <button class="module safe" data-module="safety" aria-controls="module-detail">
+              <span class="module-title">ActionRunner + Evidence</span>
+              <span class="module-code">core/evidence/ · device_automation_provider.dart</span>
+              <span class="module-note">权限、审批、脱敏、失败恢复和 ActionEvidence 统一入口</span>
+              <span class="state good">边界已实现</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="lane">
+          <div class="lane-label"><b>02 · 决策与运行</b>policy / backends</div>
+          <div class="lane-content">
+            <button class="module model" data-module="model" aria-controls="module-detail">
+              <span class="module-title">Model Routing</span>
+              <span class="module-code">model_routing_service.dart · llm_service.dart</span>
+              <span class="module-note">聊天、Agent、Vision 与决策端点按 provider/preset 路由</span>
+              <span class="state info">代码 + focused 入口</span>
+            </button>
+            <button class="module runtime" data-module="runtime" aria-controls="module-detail">
+              <span class="module-title">RuntimeManager</span>
+              <span class="module-code">runtime_manager.dart · runtime_provider.dart</span>
+              <span class="module-note">Helper、Linux Sandbox、Termux、Cloud、WebViewOnly 可替换</span>
+              <span class="state info">provider 契约</span>
+            </button>
+            <button class="module external" data-module="workspace" aria-controls="module-detail">
+              <span class="module-title">Workspace / Shipping</span>
+              <span class="module-code">project_manager · github_* · preview</span>
+              <span class="module-note">文件、HTML/WebView、GitHub Contents、Pages、Actions</span>
+              <span class="state info">应用面已接入</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="lane">
+          <div class="lane-label"><b>03 · 推理与平台适配</b>三个独立端点</div>
+          <div class="lane-content">
+            <button class="module model" data-module="mobilecore" aria-controls="module-detail">
+              <span class="module-title">MobileCore / TuiMa</span>
+              <span class="module-code">tuima_provider_service.dart</span>
+              <span class="module-note">loopback health、模型、metrics、切换、取消与本地推理</span>
+              <span class="state info">本地契约</span>
+            </button>
+            <button class="module runtime" data-module="android" aria-controls="module-detail">
+              <span class="module-title">Android Platform Channel</span>
+              <span class="module-code">MainActivity.kt · PhoneUseAccessibilityService.kt</span>
+              <span class="module-note">Flutter ↔ Android Accessibility：语义快照、动作、截图</span>
+              <span class="state warn">原生 + UI 有界通过；E2E 待验</span>
+            </button>
+            <button class="module pending" data-module="ios" aria-controls="module-detail">
+              <span class="module-title">iOS Platform Boundary</span>
+              <span class="module-code">ios/Runner/AppDelegate.swift</span>
+              <span class="module-note">App 内 Phone Use 返回 unsupported；动作交给外部 XCTest</span>
+              <span class="state blocked">外部 provider</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="connections" aria-label="实际调用关系">
+          <p><b>模型推理：</b>Flutter / Agent → Model Routing → 云端模型或 MobileCore 本地推理 → 观察结果返回 Agent。MobileCore 没有设备执行权。</p>
+          <p><b>开发工具：</b>Agent → ActionRunner → RuntimeManager 或 Workspace 工具 → 执行结果与 ActionEvidence → Agent / UI。</p>
+          <p><b>设备操作：</b>Flutter / Agent → DeviceAutomationCoordinator（风险、用户审批）→ Android Accessibility；iOS 需要外部 XCTest provider → 再观察与证据。</p>
+        </div>
+
+        <div class="subflow" aria-label="Phone Use 主路径">
+          <div class="subflow-title">Phone Use：模型提出动作，MobileCode 持有审批、执行和证据边界</div>
+          <div class="substep"><b>Flutter/Agent</b><span>phone_use_observe</span></div>
+          <div class="substep"><b>Observe</b><span>semantic snapshot + @e ref</span></div>
+          <div class="substep"><b>Decide</b><span>model/tool + trusted risk</span></div>
+          <div class="substep"><b>Approve</b><span>one-shot ticket / transaction gate</span></div>
+          <div class="substep"><b>Act → Verify</b><span>native action + post snapshot</span></div>
+        </div>
+        <p class="flow-caption">本轮已验证过期 ref、页面 digest 不匹配、未审批提交和敏感截图的拒绝路径，并保存脱敏证据。真实审批 UI 的拒绝/取消、后台限制下动作门禁及长期恢复仍待验收。</p>
+      </div>
+
+      <div class="details-layout">
+        <article class="detail-box" id="module-detail" aria-live="polite">
+          <div class="eyebrow">Selected module</div>
+          <h3 id="detail-title">点击上方模块</h3>
+          <p id="detail-summary">这里会显示模块职责、当前状态和可直接打开的相对源码路径。</p>
+          <ul id="detail-facts"><li>架构图可离线工作，不依赖 CDN 或构建步骤。</li></ul>
+          <div class="code-links" id="detail-links"></div>
+        </article>
+        <aside class="evidence-box">
+          <div class="eyebrow">Evidence boundary</div>
+          <h3>当前验收读数</h3>
+          <ul>
+            <li><b>源码：</b>Flutter / Agent / Runtime / MobileCore / Android / iOS 边界均可定位。</li>
+            <li><b>测试：</b>本次复测 131 个 focused Flutter host/mock 测试、34 个 Node/Python 测试通过；它们不等同于物理设备验收。</li>
+            <li><b>设备：</b>Redmi Android 11 / API 30 已安装并启动 <code>0.1.78+68</code>，Debug bridge 可达，MobileCode 无障碍 serviceConnected=true、前台 lifecycle=ready。原生假 fixture 连续 3/3 轮通过；Tools PhoneUseModeCard Dry/Action UI probe 也通过（6/6、Set text=true），但这只覆盖可见按钮→DartCoordinator→原生动作→面板反馈，不覆盖真实一次性审批卡、真实模型或第三方 App。</li>
+            <li><b>原生 fixture：</b>每轮 28 steps / 10 assertions，合计 84 steps / 30 assertions；原生 fixture 3 轮未截图。本地 ignored QA JSON 仅作可复核证据，不是发布资产：<a href="../mobile_agent/qa-output/phone-use-takeout-redmi-20260907-01/action-evidence.json">01</a> · <a href="../mobile_agent/qa-output/phone-use-takeout-redmi-20260907-02/action-evidence.json">02</a> · <a href="../mobile_agent/qa-output/phone-use-takeout-redmi-20260907-03/action-evidence.json">03</a>。</li>
+            <li><b>UI 诊断截图：</b>App 自身 PhoneUse 面板 summary 仅供本地审阅、不是发布资产：<a href="../mobile_agent/qa-output/phone-use-takeout-redmi-20260907-01/phone-use-panel-clean-summary.png">summary</a>。</li>
+            <li><b>版本：</b>当前源码为 <code>0.1.78+68</code>；main-dev 已同步，当前工作分支有未推送提交与未提交修改。旧状态与分层背景见<a href="mobilecode-status-audit-2026-09-07.md">历史审计报告</a>，不要用其早期安装阻塞段落覆盖本页最新实测。</li>
+          </ul>
+        </aside>
+      </div>
+    </section>
+
+    <section class="panel phone-use" aria-labelledby="phone-use-title">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow">Phone Use control loop</div>
+          <h2 id="phone-use-title">观察 → 决策 → 执行 → 验证 → 停止</h2>
+        </div>
+        <p>这是 Android 真机调试需要验证的完整路径。当前 Redmi Android 11 / API 30 已完成 APK 安装、启动和 Debug bridge 连接，MobileCode 无障碍服务已连接且前台 lifecycle=ready；原生 Accessibility 假餐厅 fixture 已连续 3 轮通过。Home 抽屉“构建与发布”→ Tools → PhoneUseModeCard 的 Dry probe 与 Action probe 均通过（Actions accepted 6/6、Set text=true，synthetic phone use probe），但只覆盖可见按钮→DartCoordinator→原生动作→面板反馈，不经过真实一次性审批卡、真实模型或第三方 App。</p>
+      </div>
+      <div class="phone-flow">
+        <div class="phone-step"><span class="num">01</span><strong>观察</strong><span>Android Accessibility 生成有界、脱敏 semantic snapshot；截图只作为获批 fallback。</span></div>
+        <div class="phone-step"><span class="num">02</span><strong>决策</strong><span>Agent Loop 选择 typed tool；model 输出不能自行授予批准或降低风险。</span></div>
+        <div class="phone-step"><span class="num">03</span><strong>审批</strong><span>Coordinator 做 trusted risk preview，生成短期 one-shot ticket。</span></div>
+        <div class="phone-step"><span class="num">04</span><strong>执行</strong><span>只执行 fresh ref/coordinate contract；secret_id 只在执行时解析。</span></div>
+        <div class="phone-step"><span class="num">05</span><strong>验证</strong><span>post snapshot、digest、失败类型与恢复动作进入脱敏 ActionEvidence。</span></div>
+        <div class="phone-step"><span class="num">06</span><strong>停止与恢复</strong><span>过期 ref、未审批提交和敏感截图已验证拒绝；真实审批取消及后台限制下动作门禁仍待验收。</span></div>
+      </div>
+      <div class="phone-foot">
+        <div><strong>Android 源码状态：</strong>Accessibility service、semantic refs、tap/swipe/set text/back/home、API 30+ screenshot 路径存在。</div>
+        <div><strong>Android 真机状态：</strong>Redmi <code>0.1.78+68</code> 已安装/启动，Debug bridge 可达；MobileCode 无障碍 <code>serviceConnected=true</code>、前台 <code>ready</code>。原生假 fixture 3/3 通过（84 steps / 30 assertions，3 轮未截图）；Tools PhoneUseModeCard Dry/Action UI probe 通过（6/6、Set text=true），settings/home/返回短探针及 native <code>global_home</code> 已接受。UI 诊断截图仅本地审阅；不宣称长期后台或 15 分钟稳定性，不覆盖真实一次性审批卡、真实模型或第三方 App。</div>
+        <div><strong>iPhone 状态：</strong>iOS AppDelegate 明确返回 <code>ios_requires_external_xctest_provider</code>；需要 Mac-hosted XCTest/agent-device lane。</div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="matrix-title" style="margin-top: 18px">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow">Capability / evidence matrix</div>
+          <h2 id="matrix-title">已做、已有证据、未闭环</h2>
+        </div>
+        <p>这张表用于决定下一步升级和测试顺序；“待闭环”需要真实设备或真实 provider 证据补齐。</p>
+      </div>
+      <table class="matrix">
+        <thead><tr><th>能力</th><th>源码边界</th><th>当前可说的事实</th><th>状态</th></tr></thead>
+        <tbody>
+          <tr><td>Flutter UI / Chat / Phone Use</td><td><a href="../mobile_agent/lib/main.dart">main.dart</a>、<a href="../mobile_agent/lib/screens/home_screen.dart">home_screen.dart</a>、<a href="../mobile_agent/lib/widgets/phone_use_mode_card.dart">phone_use_mode_card.dart</a></td><td>实际入口是 Home 抽屉“构建与发布”→ Tools → 向下滚动后的 PhoneUseModeCard；CapabilityCenter 的“安全权限”只是另一只读状态入口。该卡 Dry probe 与 Action probe 已在 Redmi 通过（Actions accepted 6/6、Set text=true，synthetic phone use probe），但直接传入 <code>approvalGranted=true</code>，不等于 Agent trace 的真实一次性审批卡；原生假餐厅 runner 与本次 UI probe 均不覆盖真实模型或第三方 App。</td><td><span class="state warn">有界 UI 通过；E2E 待验</span></td></tr>
+          <tr><td>Agent Loop / typed tools</td><td><a href="../mobile_agent/lib/services/agent_loop_controller.dart">agent_loop_controller.dart</a>、<a href="../mobile_agent/lib/services/tool_call_adapter.dart">tool_call_adapter.dart</a></td><td>provider-native tool call、observation、round limit、report_result 和阻断恢复逻辑存在。</td><td><span class="state info">代码 + host/mock</span></td></tr>
+          <tr><td>Runtime / workspace / GitHub</td><td><a href="../mobile_agent/lib/services/runtime_manager.dart">runtime_manager.dart</a>、<a href="../mobile_agent/lib/services/runtime_provider.dart">runtime_provider.dart</a></td><td>Provider 抽象和多后端路由存在；真实构建/安装能力按后端和设备而定。</td><td><span class="state info">契约已接入</span></td></tr>
+          <tr><td>MobileCore local inference</td><td><a href="../mobile_agent/lib/services/tuima_provider_service.dart">tuima_provider_service.dart</a>、<a href="../mobile_agent/lib/services/mobilecore_adaptive_policy.dart">mobilecore_adaptive_policy.dart</a></td><td>loopback health/model/metrics/cancel/switch 契约存在；实机服务状态需现场 probe。</td><td><span class="state info">需现场核验</span></td></tr>
+          <tr><td>Android Phone Use</td><td><a href="../mobile_agent/android/app/src/main/kotlin/com/mobilecode/app/PhoneUseAccessibilityService.kt">PhoneUseAccessibilityService.kt</a>、<a href="../mobile_agent/android/app/src/main/kotlin/com/mobilecode/app/MainActivity.kt">MainActivity.kt</a></td><td>Android native control plane 存在；Redmi Android 11 / API 30 上 <code>0.1.78+68</code> 已安装/启动，Debug bridge 可达，无障碍 serviceConnected=true、前台 lifecycle=ready。debug-only 假 fixture 连续 3/3 轮通过（84 steps / 30 assertions；原生 fixture 3 轮未截图、无真实商户/支付/订单）；Tools PhoneUseModeCard Dry/Action UI probe 通过（6/6、Set text=true）。UI 诊断截图仅本地审阅；不覆盖真实一次性审批卡、真实模型或第三方 App。</td><td><span class="state warn">原生 + UI 有界通过；E2E 待验</span></td></tr>
+          <tr><td>iPhone Phone Use</td><td><a href="../mobile_agent/ios/Runner/AppDelegate.swift">AppDelegate.swift</a>、<a href="mobilecode-device-automation-architecture.md">device automation contract</a></td><td>App 内明确 fail closed，动作交给外部 XCTest/agent-device；未声明 iPhone 真机通过。</td><td><span class="state blocked">未完成闭环</span></td></tr>
+          <tr><td>DeepSeek Vision</td><td><a href="../mobile_agent/lib/services/deepseek_flash_vision_service.dart">deepseek_flash_vision_service.dart</a>、<a href="../mobile_agent/lib/services/deepseek_vision_picker_gate.dart">picker gate</a>、<a href="../mobile_agent/lib/widgets/deepseek_vision_approval_dialog.dart">approval dialog</a></td><td>当前工作区有源码变更、单请求审批、direct/managed relay 与 Pro decision 路由；真实 provider/网络/设备验收仍需记录。</td><td><span class="state warn">变更待实测</span></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      <span>本页文件：<code>docs/mobilecode-architecture-audit-2026-09-07.html</code></span>
+      <span><a href="index.html">返回 Demo Lab</a> · <a href="../README.md">README</a> · <a href="mobilecode-principle-video.html">Principle Video</a></span>
+    </footer>
+  </main>
+
+  <script>
+    const details = {
+      ui: {
+        title: 'Flutter UI + 会话状态',
+        summary: 'Flutter 是 MobileCode 的手机控制面：渲染聊天、Agent trace、预览、设置、Phone Use 状态与证据卡片；Home Tools 中的 PhoneUseModeCard 是当前实际入口，CapabilityCenter 的安全权限页只提供独立状态入口。',
+        facts: ['入口使用 main.dart / app.dart；HomeScreen 汇总 Chat、runtime、Phone Use、vision 等产品面。', '实际路径是 Home 抽屉“构建与发布” → Tools → 向下滚动到 PhoneUseModeCard；其 Dry/Action UI probe 已通过（Actions accepted 6/6、Set text=true，synthetic phone use probe）。', '该 UI probe 只覆盖可见按钮 → DartCoordinator → 原生动作 → 面板反馈；它直接使用 approvalGranted=true，不等于 Agent-trace 一次性审批卡，也不覆盖真实模型或第三方 App。原生假餐厅 fixture 3/3 通过仍是独立 native evidence。'],
+        links: [['main.dart', '../mobile_agent/lib/main.dart'], ['app.dart', '../mobile_agent/lib/app.dart'], ['home_screen.dart', '../mobile_agent/lib/screens/home_screen.dart'], ['mobile_use_screen.dart', '../mobile_agent/lib/screens/mobile_use_screen.dart']]
+      },
+      orchestration: {
+        title: 'Agent Loop / Orchestrator',
+        summary: '结构化 Agent Loop 接收 provider-native tool calls，把每次调用交给 ActionRunner，再把脱敏 observation 放回消息上下文，直到最终回答、report_result、阻断或安全轮数上限。',
+        facts: ['AgentLoopController 支持 Planner → Builder → Reviewer → Repair 的可见角色流和 round limit。', 'AgentOrchestrator 另有 Supervisor/Worker 任务计划模型；其中部分 step 执行是模拟逻辑，不能等同于真实代码执行。', '工具列表会按 preset、permission mode 和可用 invoker 动态收缩。'],
+        links: [['agent_loop_controller.dart', '../mobile_agent/lib/services/agent_loop_controller.dart'], ['agent_orchestrator.dart', '../mobile_agent/lib/services/agent_orchestrator.dart'], ['tool_call_adapter.dart', '../mobile_agent/lib/services/tool_call_adapter.dart'], ['model_routing_service.dart', '../mobile_agent/lib/services/model_routing_service.dart']]
+      },
+      safety: {
+        title: 'ActionRunner + Evidence',
+        summary: '安全边界把文件、运行时、Phone Use、模型和外部写入统一成可审计 action。审批、风险升级、敏感流阻断和恢复建议都在执行前后记录。',
+        facts: ['Phone Use mutation 与 screenshot 都要求显式审批；external transaction 需要绑定最终 preview digest 的第二次批准。Tools PhoneUseModeCard 的 Dry/Action UI probe 已通过，但 action probe 直接传入 approvalGranted=true，因此不能当作真实一次性审批卡证据。', 'ActionEvidence 只保留脱敏摘要、digest、artifact id、状态和恢复动作；credential value、raw tree、payload 不应落盘。Redmi 原生 fixture 验证 native provider 与安全拒绝路径；UI 诊断截图仅 local-only 审阅。', '失败不自动降级为更危险动作；ref 过期、页面变化和风险分类失败均 fail closed；原生 fixture 与 UI probe 都不覆盖真实模型或第三方 App。'],
+        links: [['action_runner.dart', '../mobile_agent/lib/core/evidence/action_runner.dart'], ['evidence_model.dart', '../mobile_agent/lib/core/evidence/evidence_model.dart'], ['device_automation_provider.dart', '../mobile_agent/lib/services/device_automation_provider.dart'], ['architecture contract', 'mobilecode-device-automation-architecture.md']]
+      },
+      model: {
+        title: 'Model Routing + Vision',
+        summary: '模型层把普通聊天、Agent、Vision observation 和 Vision decision 分开路由。当前工作区包含 DeepSeek Vision 变更：一次性云媒体审批、direct/managed relay、结构化观察和 Pro 决策。',
+        facts: ['ModelRoutingService 对 DeepSeek Auto 按任务复杂度、上下文和端点选择 Flash/Pro，并记录 route evidence。', 'Vision picker 先检查 managed relay capability；审批只覆盖一次图像观察，不授予 Phone Use、登录、支付或点击权限。', '当前状态是源码变更和 focused 测试入口存在；真实 API、relay、网络失败、图像质量和设备端到端尚未在本页宣称通过。'],
+        links: [['model_routing_service.dart', '../mobile_agent/lib/services/model_routing_service.dart'], ['deepseek_flash_vision_service.dart', '../mobile_agent/lib/services/deepseek_flash_vision_service.dart'], ['deepseek_vision_picker_gate.dart', '../mobile_agent/lib/services/deepseek_vision_picker_gate.dart'], ['approval dialog', '../mobile_agent/lib/widgets/deepseek_vision_approval_dialog.dart']]
+      },
+      runtime: {
+        title: 'RuntimeManager / RuntimeProvider',
+        summary: 'Runtime 层负责“在哪里执行代码和构建”，与 Phone Use 的设备控制面分离。RuntimeManager 按 health/ready 选择 provider，并提供命令、流式日志、任务状态、构建、安装和停止契约。',
+        facts: ['候选 provider 包括 MobileCode Helper、Linux Sandbox、Termux、External Termux、Embedded Lite、Cloud 和 WebViewOnly。', 'Provider capability 明确区分 shell、git、node、python、Flutter、Android build、WebView preview、cloud build 和 rawShellAllowed。', '当前 runtime 的真实可用性由目标设备、rootfs/Helper 状态和 provider 配置决定，不能只从类存在推断。'],
+        links: [['runtime_manager.dart', '../mobile_agent/lib/services/runtime_manager.dart'], ['runtime_provider.dart', '../mobile_agent/lib/services/runtime_provider.dart'], ['linux_sandbox_provider.dart', '../mobile_agent/lib/services/linux_sandbox_provider.dart'], ['mobile_code_helper_provider.dart', '../mobile_agent/lib/services/mobile_code_helper_provider.dart']]
+      },
+      mobilecore: {
+        title: 'MobileCore / TuiMa local bridge',
+        summary: 'MobileCore 是本地推理引擎；MobileCode 通过 loopback HTTP 读取 protocol/health/model/metrics/recommendations，并负责选择、审批、资源压力和证据边界。',
+        facts: ['默认契约使用 loopback MobileCore service，包含 health、chat completions、models、metrics、recommendations、model load/unload、Omni status/load 和 inference cancel。', 'MobileCoreAdaptivePolicy 在本地/云端、隐私、离线、复杂任务、资源压力和 attachment capability 之间做 fail-closed 决策。', '服务实际运行与模型是否 ready 必须在 Android 目标机现场 probe；源码契约不等于当前设备已启动。'],
+        links: [['tuima_provider_service.dart', '../mobile_agent/lib/services/tuima_provider_service.dart'], ['mobilecore_adaptive_policy.dart', '../mobile_agent/lib/services/mobilecore_adaptive_policy.dart'], ['MobileCore QA', 'mobilecore-dual-app-qa.md'], ['handoff', 'mobilecore-mobilecode-next-thread-handoff.md']]
+      },
+      android: {
+        title: 'Android embedded Accessibility',
+        summary: 'Android APK 内嵌 Accessibility provider，通过 Flutter MethodChannel 访问 semantic snapshot、短生命周期 @e refs、tap/swipe/set text/back/home、风险预览和获批截图。',
+        facts: ['Android service 监听窗口/内容/点击/焦点/滚动/文本变化事件，并让 ref 在 frame/generation 失效时拒绝执行。', '截图是 visual fallback；API 30+ 才能走 screenshot capture，并且敏感流程禁止抓图。原生 fixture 3 轮未产生截图 artifact；另有 App 自身 UI 诊断截图，仅供 local-only 审阅。', 'Redmi Android 11 / API 30 已安装并启动 `0.1.78+68`，Debug bridge 可达；MobileCode serviceConnected=true、前台 lifecycle=ready。debug-only 假餐厅 runner 连续 3/3 轮 passed（84 steps / 30 assertions）；Tools PhoneUseModeCard Dry/Action UI probe 通过（6/6、Set text=true），但仍不覆盖真实一次性审批卡、真实模型或第三方 App。'],
+        links: [['MainActivity.kt', '../mobile_agent/android/app/src/main/kotlin/com/mobilecode/app/MainActivity.kt'], ['PhoneUseAccessibilityService.kt', '../mobile_agent/android/app/src/main/kotlin/com/mobilecode/app/PhoneUseAccessibilityService.kt'], ['service XML', '../mobile_agent/android/app/src/main/res/xml/mobilecode_phone_use_accessibility_service.xml'], ['QA evidence 01 (local ignored)', '../mobile_agent/qa-output/phone-use-takeout-redmi-20260907-01/action-evidence.json'], ['QA evidence 02 (local ignored)', '../mobile_agent/qa-output/phone-use-takeout-redmi-20260907-02/action-evidence.json'], ['QA evidence 03 (local ignored)', '../mobile_agent/qa-output/phone-use-takeout-redmi-20260907-03/action-evidence.json'], ['UI summary (local only)', '../mobile_agent/qa-output/phone-use-takeout-redmi-20260907-01/phone-use-panel-clean-summary.png'], ['runbook', 'harvis-mobilecode-p4-p5-live-worker-phone-use.md']]
+      },
+      ios: {
+        title: 'iOS Phone Use boundary',
+        summary: 'iOS AppDelegate 的 platform channel 明确把 Phone Use action、screenshot 和 dry probe 置为 blocked，并返回 ios_requires_external_xctest_provider。也就是说，App 内 iPhone Use 目前是安全占位边界，动作需要 Mac-hosted XCTest/agent-device provider。',
+        facts: ['iOS 的 App Settings 和 telemetry 有原生实现；Phone Use accessibility status 返回 unsupported。', '仓库架构契约把 iOS XCTest helper 列为 Mac/CI host provider，计划能力不能写成已通过。', '因此“连接 iPhone 后调试 Phone Use”需要额外的 XCTest/agent-device lane 和签名/设备准备。'],
+        links: [['AppDelegate.swift', '../mobile_agent/ios/Runner/AppDelegate.swift'], ['device automation contract', 'mobilecode-device-automation-architecture.md'], ['iOS research', 'mobilecode-ios-linux-like-runtime-research.md']]
+      },
+      workspace: {
+        title: 'Workspace / Preview / GitHub shipping',
+        summary: '应用面把本地文件、WebView 预览、HTML readiness、GitHub repo/Contents/Pages/Actions 和 release artifact 组织成手机上的交付面。',
+        facts: ['README 的产品 loop 是 prompt → artifact → WebView preview → readiness → GitHub Pages → work card。', '重构和重构后的构建通常由 runtime 或 GitHub Actions 承担；手机 UI 显示状态、日志、artifact 和恢复入口。', 'GitHub 是否与本地同步需要另外核对 branch/remote/commit/Actions/release，本架构页只显示代码边界。'],
+        links: [['project_manager.dart', '../mobile_agent/lib/services/project_manager.dart'], ['github_repo_hub_service.dart', '../mobile_agent/lib/services/github_repo_hub_service.dart'], ['github_pages_service.dart', '../mobile_agent/lib/services/github_pages_service.dart'], ['html_publish_readiness_service.dart', '../mobile_agent/lib/services/html_publish_readiness_service.dart']]
+      }
+    };
+
+    const titleNode = document.querySelector('#detail-title');
+    const summaryNode = document.querySelector('#detail-summary');
+    const factsNode = document.querySelector('#detail-facts');
+    const linksNode = document.querySelector('#detail-links');
+    const modules = [...document.querySelectorAll('.module')];
+
+    function renderDetails(key) {
+      const detail = details[key];
+      if (!detail) return;
+      titleNode.textContent = detail.title;
+      summaryNode.textContent = detail.summary;
+      factsNode.innerHTML = detail.facts.map((fact) => `<li>${fact}</li>`).join('');
+      linksNode.innerHTML = detail.links.map(([label, href]) => `<a class="code-link" href="${href}">${label}</a>`).join('');
+      modules.forEach((module) => module.classList.toggle('active', module.dataset.module === key));
+    }
+
+    modules.forEach((module) => module.addEventListener('click', () => renderDetails(module.dataset.module)));
+    renderDetails('ui');
+  </script>
+</body>
+</html>

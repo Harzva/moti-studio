@@ -51,6 +51,53 @@ void main() {
       expect(decision.canRetryWithPro, isFalse);
     });
 
+    test('routes DeepSeek Auto image observation to Flash Vision only', () {
+      final decision = ModelRoutingService.decide(
+        preset: ModelProviderPreset.deepSeekAuto,
+        configuredModel: ModelProviderPresetService.deepSeekFlashModel,
+        endpoint: ModelRouteEndpoint.vision,
+        maxTokens: 1024,
+        inputCharacters: 900,
+        userText: '识别图片中的界面元素。',
+      );
+
+      expect(
+        decision.model,
+        ModelProviderPresetService.deepSeekFlashVisionModel,
+      );
+      expect(decision.reason, ModelRouteReason.deepSeekAutoVisionFlash);
+      expect(decision.canRetryWithPro, isFalse);
+      expect(
+        decision.candidates,
+        [ModelProviderPresetService.deepSeekFlashVisionModel],
+      );
+      expect(
+        ModelRoutingService.retryAfterFailure(
+          decision,
+          failureSummary: 'vision failed',
+        ),
+        isNull,
+      );
+    });
+
+    test('routes a structured vision decision to DeepSeek Pro', () {
+      final decision = ModelRoutingService.decide(
+        preset: ModelProviderPreset.deepSeekAuto,
+        configuredModel: ModelProviderPresetService.deepSeekFlashModel,
+        endpoint: ModelRouteEndpoint.visionDecision,
+        maxTokens: 1024,
+        inputCharacters: 900,
+        userText: '根据结构化视觉观察做判断。',
+      );
+
+      expect(decision.model, ModelProviderPresetService.deepSeekProModel);
+      expect(
+        decision.reason,
+        ModelRouteReason.deepSeekAutoVisionDecisionPro,
+      );
+      expect(decision.canRetryWithPro, isFalse);
+    });
+
     test('retries a failed Flash DeepSeek Auto request on Pro', () {
       final initial = ModelRoutingService.decide(
         preset: ModelProviderPreset.deepSeekAuto,

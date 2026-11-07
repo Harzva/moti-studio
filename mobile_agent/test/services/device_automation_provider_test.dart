@@ -543,6 +543,174 @@ void main() {
     expect(jsonEncode(approved.evidence.toJson()),
         contains('takeout.qa.password'));
   });
+
+  test(
+      'declining one live ticket consumes only that ticket and preserves another',
+      () async {
+    final tickets = DeviceAutomationApprovalTicketStore();
+    final provider = _RiskFakeProvider();
+    final evidenceStore = ActionEvidenceStore();
+    final coordinator = DeviceAutomationCoordinator(
+      provider: provider,
+      evidenceStore: evidenceStore,
+      approvalTickets: tickets,
+    );
+
+    final firstPreview = await coordinator.previewForApproval(
+      const DeviceAutomationRequest(
+        action: DeviceAutomationActionKind.tapRef,
+        targetRef: '@e1~s1',
+      ),
+    );
+    final secondPreview = await coordinator.previewForApproval(
+      const DeviceAutomationRequest(
+        action: DeviceAutomationActionKind.back,
+      ),
+    );
+    final firstTicket =
+        firstPreview.evidence.metadata['approvalTicket'] as Map;
+    final secondTicket =
+        secondPreview.evidence.metadata['approvalTicket'] as Map;
+
+    // The preview itself is allowed to classify the request. The assertions
+    // below cover the decline boundary only.
+    provider.requests.clear();
+    provider.riskRequests.clear();
+    provider.healthCheckCalls = 0;
+    final evidenceBeforeDecline = evidenceStore.length;
+
+    final declined = coordinator.declineApprovalTicket(
+      firstTicket['id'] as String,
+    );
+    expect(declined, isNotNull);
+    expect(declined!.success, isFalse);
+    expect(declined.result.failureKind, 'approval_declined');
+    expect(declined.result.data['approvalDecision'], 'declined');
+    expect(declined.evidence.metadata['approvalDecision'], 'declined');
+    expect(evidenceStore.length, evidenceBeforeDecline + 1);
+    expect(
+      (declined.evidence.metadata['approval'] as Map)['source'],
+      'agent_trace_user_decline',
+    );
+    expect(provider.requests, isEmpty);
+    expect(provider.riskRequests, isEmpty);
+    expect(provider.healthCheckCalls, 0);
+
+    // A declined one-shot ticket cannot be approved or declined again.
+    expect(
+      await coordinator.executeApprovedTicket(
+        firstTicket['id'] as String,
+        approvalId: 'declined-ticket-replay',
+      ),
+      isNull,
+    );
+    expect(
+      coordinator.declineApprovalTicket(firstTicket['id'] as String),
+      isNull,
+    );
+    expect(provider.requests, isEmpty);
+
+    // Declining the first ticket must not clear a separate pending ticket.
+    final approvedOther = await coordinator.executeApprovedTicket(
+      secondTicket['id'] as String,
+      approvalId: 'second-ticket-approval',
+    );
+    expect(approvedOther, isNotNull);
+    expect(approvedOther!.success, isTrue);
+    expect(provider.requests, hasLength(1));
+
+    // Approval wins the same synchronous remove/revoke race.
+    expect(
+      coordinator.declineApprovalTicket(secondTicket['id'] as String),
+      isNull,
+    );
+    expect(provider.requests, hasLength(1));
+  });
+
+  test('unknown and expired decline fail closed without calls or new evidence',
+      () async {
+    final evidenceStore = ActionEvidenceStore();
+    final provider = _RiskFakeProvider();
+    final tickets = DeviceAutomationApprovalTicketStore(ttl: Duration.zero);
+    final coordinator = DeviceAutomationCoordinator(
+      provider: provider,
+      evidenceStore: evidenceStore,
+      approvalTickets: tickets,
+    );
+
+    expect(
+      coordinator.declineApprovalTicket('phone-approval-unknown'),
+      isNull,
+    );
+    expect(evidenceStore, isEmpty);
+    expect(provider.requests, isEmpty);
+    expect(provider.riskRequests, isEmpty);
+    expect(provider.healthCheckCalls, 0);
+
+    final preview = await coordinator.previewForApproval(
+      const DeviceAutomationRequest(action: DeviceAutomationActionKind.back),
+    );
+    final ticket = preview.evidence.metadata['approvalTicket'] as Map;
+    final evidenceBeforeExpiredDecline = evidenceStore.length;
+    provider.requests.clear();
+    provider.riskRequests.clear();
+    provider.healthCheckCalls = 0;
+
+    expect(
+      coordinator.declineApprovalTicket(ticket['id'] as String),
+      isNull,
+    );
+    expect(evidenceStore.length, evidenceBeforeExpiredDecline);
+    expect(provider.requests, isEmpty);
+    expect(provider.riskRequests, isEmpty);
+    expect(provider.healthCheckCalls, 0);
+  });
+
+  test(
+      'declined credential text stays redacted and persistEvidence false adds no record',
+      () async {
+    const secretText = 'fake-password-must-never-leak';
+    final evidenceStore = ActionEvidenceStore();
+    final provider = _RiskFakeProvider();
+    final tickets = DeviceAutomationApprovalTicketStore();
+    final coordinator = DeviceAutomationCoordinator(
+      provider: provider,
+      evidenceStore: evidenceStore,
+      approvalTickets: tickets,
+    );
+
+    final preview = await coordinator.previewForApproval(
+      const DeviceAutomationRequest(
+        action: DeviceAutomationActionKind.setTextRef,
+        targetRef: '@e2~s8',
+        text: secretText,
+        secretId: 'takeout.qa.password',
+        sensitiveFlow: true,
+      ),
+    );
+    final ticket = preview.evidence.metadata['approvalTicket'] as Map;
+    final evidenceBeforeDecline = evidenceStore.length;
+    provider.requests.clear();
+    provider.riskRequests.clear();
+    provider.healthCheckCalls = 0;
+
+    final declined = coordinator.declineApprovalTicket(
+      ticket['id'] as String,
+      persistEvidence: false,
+    );
+
+    expect(declined, isNotNull);
+    expect(declined!.result.data['approvalDecision'], 'declined');
+    expect(declined.evidence.metadata['approvalDecision'], 'declined');
+    expect(evidenceStore.length, evidenceBeforeDecline);
+    final encodedEvidence = jsonEncode(declined.evidence.toJson());
+    expect(encodedEvidence, isNot(contains(secretText)));
+    expect(encodedEvidence, contains('takeout.qa.password'));
+    expect(encodedEvidence, contains('rawTextIncludedInEvidence'));
+    expect(provider.requests, isEmpty);
+    expect(provider.riskRequests, isEmpty);
+    expect(provider.healthCheckCalls, 0);
+  });
 }
 
 class _FakeProvider implements DeviceAutomationProvider {
@@ -555,6 +723,7 @@ class _FakeProvider implements DeviceAutomationProvider {
 
   final DeviceAutomationProviderResult result;
   final List<DeviceAutomationRequest> requests = [];
+  int healthCheckCalls = 0;
 
   @override
   String get name => 'fake-provider';
@@ -572,8 +741,9 @@ class _FakeProvider implements DeviceAutomationProvider {
   }
 
   @override
-  Future<DeviceAutomationHealth> healthCheck() async =>
-      const DeviceAutomationHealth(
+  Future<DeviceAutomationHealth> healthCheck() async {
+    healthCheckCalls += 1;
+    return const DeviceAutomationHealth(
         available: true,
         ready: true,
         state: 'ready',
@@ -591,6 +761,7 @@ class _FakeProvider implements DeviceAutomationProvider {
           simulators: true,
         ),
       );
+  }
 }
 
 class _RiskFakeProvider extends _FakeProvider

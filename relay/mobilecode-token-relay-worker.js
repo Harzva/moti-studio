@@ -50,12 +50,128 @@ function providerConfig(provider, env) {
       flavor: 'anthropic',
     };
   }
-  if (normalizedProvider === 'deepseek' || normalizedProvider === 'deep_seek') {
+  if (
+    normalizedProvider === 'deepseek' ||
+    normalizedProvider === 'deep_seek' ||
+    normalizedProvider === 'deepseekauto' ||
+    normalizedProvider === 'deep_seek_auto' ||
+    normalizedProvider === 'deepseek-official'
+  ) {
     return {
       apiKey: env.DEEPSEEK_API_KEY,
       url: openAiChatUrl(env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com'),
       flavor: 'openai',
     };
+  }
+  return null;
+}
+
+const deepSeekFlashVisionModel = 'deepseek-v4-flash-vision-exp';
+const maxVisionImageDataUrlChars = 28 * 1024 * 1024;
+
+function imageDataUrlHasMatchingSignature(dataUrl) {
+  const match = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
+  if (!match) return false;
+  const mimeSubtype = match[1];
+  const encoded = match[2];
+  const sampleLength = Math.min(encoded.length, 32);
+  const alignedLength = sampleLength - (sampleLength % 4);
+  if (alignedLength < 4) return false;
+  let sample;
+  try {
+    sample = atob(encoded.slice(0, alignedLength));
+  } catch (_) {
+    return false;
+  }
+  const byte = (index) => sample.charCodeAt(index);
+  if (mimeSubtype === 'png') {
+    return sample.length >= 8 &&
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+        .every((value, index) => byte(index) === value);
+  }
+  if (mimeSubtype === 'jpeg') {
+    return sample.length >= 3 && byte(0) === 0xff && byte(1) === 0xd8 && byte(2) === 0xff;
+  }
+  if (mimeSubtype === 'gif') {
+    return sample.startsWith('GIF87a') || sample.startsWith('GIF89a');
+  }
+  return sample.length >= 12 && sample.startsWith('RIFF') && sample.slice(8, 12) === 'WEBP';
+}
+
+function enabledFlag(value) {
+  return ['1', 'true', 'yes', 'on'].includes(String(value || '').trim().toLowerCase());
+}
+
+function relayCapabilities(env) {
+  const deepSeekChat = Boolean(env.DEEPSEEK_API_KEY && String(env.DEEPSEEK_API_KEY).trim());
+  const deepSeekVision = deepSeekChat && enabledFlag(env.DEEPSEEK_VISION_ENABLED);
+  return {
+    schema: 'mobilecode.relay.capabilities.v1',
+    providers: {
+      deepSeek: {
+        chat: deepSeekChat,
+        vision: deepSeekVision,
+        visionModels: deepSeekVision ? [deepSeekFlashVisionModel] : [],
+      },
+    },
+  };
+}
+
+function validateVisionBody(body) {
+  if (body.model !== deepSeekFlashVisionModel) return null;
+  const allowedKeys = new Set([
+    'model',
+    'messages',
+    'thinking',
+    'max_tokens',
+    'temperature',
+    'stream',
+  ]);
+  if (Object.keys(body).some((key) => !allowedKeys.has(key))) {
+    return jsonResponse({ error: 'Vision relay body contains unsupported fields.' }, 400);
+  }
+  if (body.stream !== false) {
+    return jsonResponse({ error: 'Vision relay requests must be non-streaming.' }, 400);
+  }
+  if (body.temperature !== 0 || !body.thinking || body.thinking.type !== 'disabled') {
+    return jsonResponse({ error: 'Vision relay sampling and thinking settings are invalid.' }, 400);
+  }
+  const maxTokens = body.max_tokens;
+  if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 2048) {
+    return jsonResponse({ error: 'Vision relay max_tokens must be between 1 and 2048.' }, 400);
+  }
+  if (!Array.isArray(body.messages) || body.messages.length !== 2) {
+    return jsonResponse({ error: 'Vision relay requests require one system and one user message.' }, 400);
+  }
+  const [systemMessage, userMessage] = body.messages;
+  if (
+    !systemMessage ||
+    systemMessage.role !== 'system' ||
+    typeof systemMessage.content !== 'string' ||
+    systemMessage.content.length > 2000 ||
+    !userMessage ||
+    userMessage.role !== 'user' ||
+    !Array.isArray(userMessage.content)
+  ) {
+    return jsonResponse({ error: 'Vision relay message structure is invalid.' }, 400);
+  }
+  const imageParts = userMessage.content.filter((part) => part && part.type === 'image_url');
+  const textParts = userMessage.content.filter((part) => part && part.type === 'text');
+  const unsupportedParts = userMessage.content.filter(
+    (part) => !part || (part.type !== 'text' && part.type !== 'image_url'),
+  );
+  const imageUrl = imageParts[0] && imageParts[0].image_url && imageParts[0].image_url.url;
+  if (
+    imageParts.length !== 1 ||
+    textParts.length !== 1 ||
+    unsupportedParts.length > 0 ||
+    typeof textParts[0].text !== 'string' ||
+    textParts[0].text.length > 4000 ||
+    typeof imageUrl !== 'string' ||
+    imageUrl.length > maxVisionImageDataUrlChars ||
+    !imageDataUrlHasMatchingSignature(imageUrl)
+  ) {
+    return jsonResponse({ error: 'Vision relay accepts one supported inline image and text only.' }, 400);
   }
   return null;
 }
@@ -317,6 +433,9 @@ export default {
     if (authError) return authError;
 
     const url = new URL(request.url);
+    if (url.pathname === '/v1/capabilities') {
+      return jsonResponse(relayCapabilities(env));
+    }
     if (url.pathname.startsWith('/v1/tools/')) {
       const toolName = url.pathname.substring('/v1/tools/'.length);
       return handleToolRequest(toolName, request, env);
@@ -342,6 +461,16 @@ export default {
     if (!envelope.body || typeof envelope.body !== 'object') {
       return jsonResponse({ error: 'Relay envelope body must be an object.' }, 400);
     }
+    if (envelope.body.model === deepSeekFlashVisionModel) {
+      if (config.flavor !== 'openai') {
+        return jsonResponse({ error: 'Vision model requires the DeepSeek provider.' }, 400);
+      }
+      if (!relayCapabilities(env).providers.deepSeek.vision) {
+        return jsonResponse({ error: 'Vision relay is not enabled for this deployment.' }, 403);
+      }
+    }
+    const visionBodyError = validateVisionBody(envelope.body);
+    if (visionBodyError) return visionBodyError;
 
     const upstream = await fetch(config.url, {
       method: 'POST',
