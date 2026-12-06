@@ -176,6 +176,40 @@ class ModelProviderPresetService {
     }
     return visionRoutingModels(preset);
   }
+
+  // ── Qwen Token Plan (OpenAI-compatible, key-free preset) ──────────────
+  //
+  // API keys are NEVER hardcoded here; callers supply their own key at runtime
+  // from user input / SecureStorage / SharedPreferences.
+
+  static const qwenTokenPlanLabel = 'Qwen Token Plan';
+  static const qwenTokenPlanBaseUrl =
+      'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1';
+  static const qwenTokenPlanDefaultModel = 'qwen4-max';
+  static const qwenTokenPlanModels = <String>[
+    'qwen4-max',
+    'qwen3.8-max',
+    'qwen3.8-flash',
+    'qwen3.7-max',
+    'deepseek-v4-pro',
+    'glm-5.4',
+    'auto',
+  ];
+
+  static bool isQwenTokenPlanEndpoint(String baseUrl) {
+    final normalized = baseUrl.trim().toLowerCase();
+    return normalized.contains('token-plan.maas.qianwenaiapi.com') ||
+        normalized.contains('qianwenaiapi.com');
+  }
+
+  static String qwenTokenPlanChatCompletionsUrl([String? baseUrl]) {
+    final raw = (baseUrl == null || baseUrl.trim().isEmpty)
+        ? qwenTokenPlanBaseUrl
+        : baseUrl.trim();
+    final trimmed = raw.endsWith('/') ? raw.substring(0, raw.length - 1) : raw;
+    if (trimmed.endsWith('/chat/completions')) return trimmed;
+    return '$trimmed/chat/completions';
+  }
 }
 
 /// A vision model profile layered on an existing [ModelProviderPreset].

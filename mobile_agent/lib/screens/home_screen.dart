@@ -30,6 +30,8 @@ import 'github_screen.dart';
 import 'hook_registry_screen.dart';
 import 'memory_manager_screen.dart';
 import 'mcp_manager_screen.dart';
+import 'motion_market_screen.dart';
+import 'motion_video_studio_screen.dart';
 import 'role_manager_screen.dart';
 import 'skill_manager_screen.dart';
 import '../services/feature_flags_service.dart';
@@ -68,6 +70,7 @@ import '../themes/app_theme.dart';
 import '../widgets/phone_use_mode_card.dart';
 import '../widgets/dsh_cli_hub_bridge_card.dart';
 import '../widgets/strategy_mode_card.dart';
+import '../widgets/moti_brand_mark.dart';
 import '../widgets/agent_trace_progress_box.dart';
 import '../widgets/agent_trace_recovery_box.dart';
 import '../widgets/cloud_inference_approval_dialog.dart';
@@ -3418,6 +3421,50 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
   }
 
+  Future<String?> _resolveCurrentWorkspacePath() async {
+    final bound = _chatPanelKey.currentState?._repoBinding?.workspacePath?.trim();
+    if (bound != null && bound.isNotEmpty) {
+      return bound;
+    }
+    try {
+      return (await _mobileCodeProjectsRootDirectory()).path;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> _openMotionMarket() async {
+    final workspacePath = await _resolveCurrentWorkspacePath();
+    if (!mounted) return;
+    _addLog(
+      'Opened Motion Market',
+      'HTML Templates + SFX Studio',
+      Icons.auto_awesome_mosaic_outlined,
+      _violet,
+    );
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MotionMarketScreen(workspacePath: workspacePath),
+      ),
+    );
+  }
+
+  Future<void> _openVideoStudio() async {
+    final workspacePath = await _resolveCurrentWorkspacePath();
+    if (!mounted) return;
+    _addLog(
+      'Opened Video Studio',
+      'Quick AI motion & MP4 render studio',
+      Icons.movie_creation_outlined,
+      _blue,
+    );
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MotionVideoStudioScreen(workspacePath: workspacePath),
+      ),
+    );
+  }
+
   Future<void> _openGitHubRepoHub() async {
     _addLog('Opened GitHub Repo Hub', 'Management surface route',
         Icons.dashboard_customize_outlined, _cyan);
@@ -3776,10 +3823,12 @@ class _HomeScreenState extends State<HomeScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
           child: _MobileChatTopBar(
             title: 'Moti',
             onMenu: _openDrawer,
+            onOpenMotionMarket: () => unawaited(_openMotionMarket()),
+            onOpenVideoStudio: () => unawaited(_openVideoStudio()),
           ),
         ),
         Expanded(
@@ -4260,6 +4309,14 @@ class _HomeScreenState extends State<HomeScreen> {
         onNewChat: _newChatFromDrawer,
         onSelectSession: _selectChatFromDrawer,
         onPrompt: _usePromptShortcut,
+        onOpenMotionMarket: () {
+          Navigator.of(context).pop();
+          unawaited(_openMotionMarket());
+        },
+        onOpenVideoStudio: () {
+          Navigator.of(context).pop();
+          unawaited(_openVideoStudio());
+        },
         onOpenCapabilityCenter: () {
           Navigator.of(context).pop();
           Navigator.of(context).push(
@@ -4407,57 +4464,119 @@ class _MobileChatTopBar extends StatelessWidget {
   const _MobileChatTopBar({
     required this.title,
     required this.onMenu,
+    required this.onOpenMotionMarket,
+    required this.onOpenVideoStudio,
   });
 
   final String title;
   final VoidCallback onMenu;
+  final VoidCallback onOpenMotionMarket;
+  final VoidCallback onOpenVideoStudio;
+
+  Widget _actionButton({
+    required String tooltip,
+    required IconData icon,
+    required Color accent,
+    required VoidCallback onPressed,
+  }) =>
+      IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        padding: EdgeInsets.zero,
+        visualDensity: VisualDensity.compact,
+        constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+        style: IconButton.styleFrom(
+          foregroundColor: accent,
+          backgroundColor: accent.withValues(alpha: 0.10),
+          side: BorderSide(color: accent.withValues(alpha: 0.24)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          minimumSize: const Size(34, 34),
+          fixedSize: const Size(34, 34),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        icon: Icon(icon, size: 18),
+      );
 
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
+  Widget build(BuildContext context) => Row(
+        children: [
         IconButton(
           tooltip: 'Open conversations',
           onPressed: onMenu,
-          icon: const Icon(Icons.menu_rounded, color: _text, size: 28),
+          padding: EdgeInsets.zero,
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+          style: IconButton.styleFrom(
+            minimumSize: const Size(38, 38),
+            fixedSize: const Size(38, 38),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: const Icon(Icons.menu_rounded, color: _text, size: 25),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 4),
         Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          child: Row(
             children: [
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    color: _text, fontSize: 20, fontWeight: FontWeight.w900),
-              ),
-              const SizedBox(height: 3),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: _blue.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: _blue.withOpacity(0.18)),
-                ),
-                child: const Text(
-                  _currentProductVersion,
-                  style: TextStyle(
-                      color: _muted,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w900),
+              const MotiBrandMark(size: 26),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: _text,
+                            fontSize: 18.5,
+                            height: 1.05,
+                            fontWeight: FontWeight.w900)),
+                    const SizedBox(height: 2),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: _blue.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                            color: _blue.withValues(alpha: 0.18)),
+                      ),
+                      child: const Text(_currentProductVersion,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: _muted,
+                              fontSize: 9.5,
+                              height: 1.1,
+                              fontWeight: FontWeight.w900)),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
         ),
         const SizedBox(width: 6),
+        _actionButton(
+          tooltip: 'Motion Market',
+          icon: Icons.auto_awesome_mosaic_outlined,
+          accent: _violet,
+          onPressed: onOpenMotionMarket,
+        ),
+        const SizedBox(width: 6),
+        _actionButton(
+          tooltip: 'Video Studio',
+          icon: Icons.movie_creation_outlined,
+          accent: _blue,
+          onPressed: onOpenVideoStudio,
+        ),
+        const SizedBox(width: 6),
         const _CpuTelemetryChip(),
       ],
     );
-  }
 }
 
 class _CpuTelemetryChip extends StatefulWidget {
@@ -4640,6 +4759,8 @@ class _MobileCodeDrawer extends StatelessWidget {
     required this.onNewChat,
     required this.onSelectSession,
     required this.onPrompt,
+    required this.onOpenMotionMarket,
+    required this.onOpenVideoStudio,
     required this.onOpenCapabilityCenter,
     required this.onOpenSettings,
     required this.onOpenTools,
@@ -4652,6 +4773,8 @@ class _MobileCodeDrawer extends StatelessWidget {
   final VoidCallback onNewChat;
   final ValueChanged<String> onSelectSession;
   final Future<void> Function(String prompt, {bool runAgent}) onPrompt;
+  final VoidCallback onOpenMotionMarket;
+  final VoidCallback onOpenVideoStudio;
   final VoidCallback onOpenCapabilityCenter;
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenTools;
@@ -4670,6 +4793,8 @@ class _MobileCodeDrawer extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(18, 14, 14, 10),
               child: Row(
                 children: [
+                  const MotiBrandMark(size: 26),
+                  const SizedBox(width: 10),
                   const Expanded(
                     child: Text('Moti',
                         style: TextStyle(
@@ -4688,77 +4813,94 @@ class _MobileCodeDrawer extends StatelessWidget {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: _Panel(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  children: [
-                    Icon(Icons.admin_panel_settings_outlined,
-                        color: runtimeColor, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(runtimeLabel,
-                          style: const TextStyle(
-                            color: _muted,
-                            fontFamily: AppTheme.fontBody,
-                            fontFamilyFallback: AppTheme.fontFallback,
-                            fontSize: 12,
-                            height: 1.34,
-                          )),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            const _DrawerSectionLabel('主入口'),
-            _DrawerAction(
-              icon: Icons.dashboard_customize_outlined,
-              label: '能力中心',
-              subtitle: '运行环境、CLI 扩展、账号订阅、权限安全',
-              onTap: onOpenCapabilityCenter,
-            ),
-            const _DrawerSectionLabel('工作区'),
-            _DrawerAction(
-              icon: Icons.rocket_launch_outlined,
-              label: '构建与发布',
-              subtitle: 'APK、Release、日志与发布检查',
-              onTap: onOpenTools,
-            ),
-            _DrawerAction(
-              icon: Icons.tune_outlined,
-              label: '模型与设置',
-              subtitle: '模型、Provider、主题、工作区偏好',
-              onTap: onOpenSettings,
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(18, 18, 18, 8),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text('Recent chats',
-                        style: TextStyle(
-                            color: _faint,
-                            fontFamily: AppTheme.fontBody,
-                            fontFamilyFallback: AppTheme.fontFallback,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700)),
-                  ),
-                  IconButton(
-                    tooltip: '新会话',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: onNewChat,
-                    icon: const Icon(Icons.add_circle_outline,
-                        color: _muted, size: 20),
-                  ),
-                ],
-              ),
-            ),
             Expanded(
-              child: sessions.isEmpty
-                  ? Padding(
-                      padding: EdgeInsets.all(18),
+              child: ListView(
+                padding: const EdgeInsets.only(bottom: 12),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: _Panel(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: [
+                          Icon(Icons.admin_panel_settings_outlined,
+                              color: runtimeColor, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(runtimeLabel,
+                                style: const TextStyle(
+                                  color: _muted,
+                                  fontFamily: AppTheme.fontBody,
+                                  fontFamilyFallback: AppTheme.fontFallback,
+                                  fontSize: 12,
+                                  height: 1.34,
+                                )),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const _DrawerSectionLabel('主入口'),
+                  _DrawerAction(
+                    icon: Icons.auto_awesome_mosaic_outlined,
+                    iconColor: _violet,
+                    label: 'Motion Market (HTML + SFX)',
+                    subtitle: '1,274 个 HTML 动效模板与 1,993 个音效素材',
+                    onTap: onOpenMotionMarket,
+                  ),
+                  _DrawerAction(
+                    icon: Icons.movie_creation_outlined,
+                    iconColor: _blue,
+                    label: 'Quick Video Studio',
+                    subtitle: 'AI 极速生成动效、混音并渲染 MP4 视频',
+                    onTap: onOpenVideoStudio,
+                  ),
+                  _DrawerAction(
+                    icon: Icons.dashboard_customize_outlined,
+                    label: '能力中心',
+                    subtitle: '运行环境、CLI 扩展、账号订阅、权限安全',
+                    onTap: onOpenCapabilityCenter,
+                  ),
+                  const _DrawerSectionLabel('工作区'),
+                  _DrawerAction(
+                    icon: Icons.rocket_launch_outlined,
+                    label: '构建与发布',
+                    subtitle: 'APK、Release、日志与发布检查',
+                    onTap: onOpenTools,
+                  ),
+                  _DrawerAction(
+                    icon: Icons.tune_outlined,
+                    label: '模型与设置',
+                    subtitle: '模型、Provider、主题、工作区偏好',
+                    onTap: onOpenSettings,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 6),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text('Recent chats',
+                              style: TextStyle(
+                                  color: _faint,
+                                  fontFamily: AppTheme.fontBody,
+                                  fontFamilyFallback: AppTheme.fontFallback,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                        IconButton(
+                          tooltip: '新会话',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: onNewChat,
+                          icon: const Icon(Icons.add_circle_outline,
+                              color: _muted, size: 20),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (sessions.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(18),
                       child: Text(
                         activeSessionId == null
                             ? 'Loading chat history...'
@@ -4770,18 +4912,18 @@ class _MobileCodeDrawer extends StatelessWidget {
                         ),
                       ),
                     )
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
-                      itemCount: sessions.length,
-                      itemBuilder: (context, index) {
-                        final session = sessions[index];
-                        return _DrawerSessionTile(
+                  else
+                    for (final session in sessions)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: _DrawerSessionTile(
                           session: session,
                           selected: session.id == activeSessionId,
                           onTap: () => onSelectSession(session.id),
-                        );
-                      },
-                    ),
+                        ),
+                      ),
+                ],
+              ),
             ),
             Container(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -4820,18 +4962,20 @@ class _DrawerAction extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.subtitle,
+    this.iconColor,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final String? subtitle;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-      leading: Icon(icon, color: _text),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
+      leading: Icon(icon, color: iconColor ?? _text),
       title: Text(
         label,
         style: AppTheme.zhTitleMedium.copyWith(
