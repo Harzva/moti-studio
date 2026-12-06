@@ -122,6 +122,7 @@ void main() {
       'apply_patch',
       'preview_html',
       'preview_snapshot',
+      'render_motion',
       'termux_task_start',
       'cli_hub_task',
       'report_result',

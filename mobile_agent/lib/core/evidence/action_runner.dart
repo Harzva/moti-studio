@@ -1,13 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:path/path.dart' as p;
 
-import '../../services/lark_api_service.dart';
 import '../../services/cli_hub_catalog_service.dart';
 import '../../services/device_automation_provider.dart';
+import '../../services/harness_efficiency.dart';
 import '../../services/html_render_provider.dart';
+import '../../services/lark_api_service.dart';
 import 'action_evidence_store.dart';
 import 'evidence_model.dart';
 
@@ -75,6 +77,7 @@ class ActionRunner {
     ActionRunnerCliHubTaskInvoker? cliHubTaskInvoker,
     DeviceAutomationCoordinator? deviceAutomationCoordinator,
     HtmlRenderProvider? htmlRenderProvider,
+    HtmlRenderProvider? videoRenderProvider,
     LarkApiService? larkApiService,
   })  : workspaceRootPath = p.normalize(p.absolute(workspaceRootPath)),
         evidenceStore = evidenceStore ?? ActionEvidenceStore.shared,
@@ -83,6 +86,7 @@ class ActionRunner {
         cliHubTaskInvoker = cliHubTaskInvoker,
         deviceAutomationCoordinator = deviceAutomationCoordinator,
         htmlRenderProvider = htmlRenderProvider,
+        videoRenderProvider = videoRenderProvider,
         larkApiService = larkApiService ?? LarkApiService();
 
   final String workspaceRootPath;
@@ -92,6 +96,7 @@ class ActionRunner {
   final ActionRunnerCliHubTaskInvoker? cliHubTaskInvoker;
   final DeviceAutomationCoordinator? deviceAutomationCoordinator;
   final HtmlRenderProvider? htmlRenderProvider;
+  final HtmlRenderProvider? videoRenderProvider;
   final LarkApiService larkApiService;
 
   Future<ActionRunnerResult> run(ActionSchema schema) async {
@@ -151,6 +156,8 @@ class ActionRunner {
         MobileCodeAction.fetchUrl => await _fetchUrl(schema, startedAt),
         MobileCodeAction.previewSnapshot =>
           await _previewSnapshot(schema, startedAt),
+        MobileCodeAction.renderMotion =>
+          await _renderMotion(schema, startedAt),
         MobileCodeAction.larkApi => await _larkApi(schema, startedAt),
         _ => _unsupported(schema, startedAt),
       };
@@ -1848,6 +1855,53 @@ class ActionRunner {
       );
     }
 
+    final validation = _analyzeHtmlStructure(html);
+    final issues = validation.issues;
+    final issueSeverityCount = validation.issueSeverityCount;
+
+    final text = issues.isEmpty
+        ? 'HTML validation passed${target == null ? '' : ' for ${_relative(target)}'}: no obvious structural issues.'
+        : [
+            'HTML validation found ${issues.length} issue(s)${target == null ? '' : ' in ${_relative(target)}'}:',
+            ...issues.take(20).map((issue) =>
+                '- ${issue['severity']} ${issue['code']}: ${issue['message']}'),
+          ].join('\n');
+    final topIssueSummary = issues.take(4).map((issue) {
+      final code = issue['code'];
+      final message = issue['message'];
+      return '$code: $message';
+    }).join(' | ');
+    final evidence = ActionEvidence(
+      evidenceId: schema.requestId ?? generateEvidenceId(),
+      actionName: MobileCodeAction.validateHtml,
+      paramsSummary: schema.paramsSummary.isEmpty
+          ? 'validate html${target == null ? '' : ' ${_relative(target)}'}'
+          : schema.paramsSummary,
+      startedAt: startedAt,
+      endedAt: DateTime.now(),
+      success: true,
+      artifactPaths: [
+        if (target != null) target,
+      ],
+      logs: [
+        'Validated HTML with ${issues.length} issue(s).',
+        if (topIssueSummary.isNotEmpty) 'Top issues: $topIssueSummary',
+      ],
+      metadata: {
+        if (target != null) 'relativePath': _relative(target),
+        'htmlBytes': validation.htmlBytes,
+        'title': validation.title,
+        'issueCount': issues.length,
+        'issueSeverityCount': issueSeverityCount,
+        'hasStructuralIssues': issues.isNotEmpty,
+        'issues': issues,
+      },
+    );
+    evidenceStore.add(evidence);
+    return ActionRunnerResult(evidence: evidence, text: text, path: target);
+  }
+
+  _HtmlStructureValidation _analyzeHtmlStructure(String html) {
     final issues = <Map<String, dynamic>>[];
     final issueSeverityCount = <String, int>{};
     void addIssue(String severity, String code, String message) {
@@ -1856,14 +1910,19 @@ class ActionRunner {
     }
 
     final lower = html.toLowerCase();
-    if (!lower.contains('<!doctype html'))
+    final title = _extractHtmlTitle(html);
+    if (!lower.contains('<!doctype html')) {
       addIssue('warning', 'missing_doctype', 'Missing <!DOCTYPE html>.');
-    if (!RegExp(r'<html[\s>]', caseSensitive: false).hasMatch(html))
+    }
+    if (!RegExp(r'<html[\s>]', caseSensitive: false).hasMatch(html)) {
       addIssue('warning', 'missing_html_tag', 'Missing <html> tag.');
-    if (!RegExp(r'<body[\s>]', caseSensitive: false).hasMatch(html))
+    }
+    if (!RegExp(r'<body[\s>]', caseSensitive: false).hasMatch(html)) {
       addIssue('warning', 'missing_body_tag', 'Missing <body> tag.');
-    if (_extractHtmlTitle(html).isEmpty)
+    }
+    if (title.isEmpty) {
       addIssue('warning', 'missing_title', 'Missing non-empty <title>.');
+    }
     if (!RegExp('<meta[^>]+name=["\\\']viewport["\\\']', caseSensitive: false)
         .hasMatch(html)) {
       addIssue(
@@ -1899,8 +1958,9 @@ class ActionRunner {
       final closing = match.group(1) == '/';
       final tag = (match.group(2) ?? '').toLowerCase();
       final tail = match.group(3) ?? '';
-      if (tag.isEmpty || voidTags.contains(tag) || tail.trim().endsWith('/'))
+      if (tag.isEmpty || voidTags.contains(tag) || tail.trim().endsWith('/')) {
         continue;
+      }
       if (!closing) {
         stack.add(tag);
       } else if (stack.isNotEmpty && stack.last == tag) {
@@ -1922,46 +1982,12 @@ class ActionRunner {
       addIssue('warning', 'unclosed_tag', 'Unclosed tag <$tag>.');
     }
 
-    final text = issues.isEmpty
-        ? 'HTML validation passed${target == null ? '' : ' for ${_relative(target)}'}: no obvious structural issues.'
-        : [
-            'HTML validation found ${issues.length} issue(s)${target == null ? '' : ' in ${_relative(target)}'}:',
-            ...issues.take(20).map((issue) =>
-                '- ${issue['severity']} ${issue['code']}: ${issue['message']}'),
-          ].join('\n');
-    final topIssueSummary = issues.take(4).map((issue) {
-      final code = issue['code'];
-      final message = issue['message'];
-      return '$code: $message';
-    }).join(' | ');
-    final evidence = ActionEvidence(
-      evidenceId: schema.requestId ?? generateEvidenceId(),
-      actionName: MobileCodeAction.validateHtml,
-      paramsSummary: schema.paramsSummary.isEmpty
-          ? 'validate html${target == null ? '' : ' ${_relative(target)}'}'
-          : schema.paramsSummary,
-      startedAt: startedAt,
-      endedAt: DateTime.now(),
-      success: true,
-      artifactPaths: [
-        if (target != null) target,
-      ],
-      logs: [
-        'Validated HTML with ${issues.length} issue(s).',
-        if (topIssueSummary.isNotEmpty) 'Top issues: $topIssueSummary',
-      ],
-      metadata: {
-        if (target != null) 'relativePath': _relative(target),
-        'htmlBytes': utf8.encode(html).length,
-        'title': _extractHtmlTitle(html),
-        'issueCount': issues.length,
-        'issueSeverityCount': issueSeverityCount,
-        'hasStructuralIssues': issues.isNotEmpty,
-        'issues': issues,
-      },
+    return _HtmlStructureValidation(
+      issues: issues,
+      issueSeverityCount: issueSeverityCount,
+      title: title,
+      htmlBytes: utf8.encode(html).length,
     );
-    evidenceStore.add(evidence);
-    return ActionRunnerResult(evidence: evidence, text: text, path: target);
   }
 
   Future<ActionRunnerResult> _validateJson(
@@ -3396,6 +3422,462 @@ class ActionRunner {
         evidence: evidence, path: snapshotPath, url: previewUrl);
   }
 
+  Future<ActionRunnerResult> _renderMotion(
+      ActionSchema schema, DateTime startedAt) async {
+    final pathParam = _stringParam(schema, 'path');
+    final htmlParam = _stringParam(schema, 'html');
+    final rawFormat = _stringParam(schema, 'format').toLowerCase();
+    final requestedFormat = rawFormat.isNotEmpty
+        ? rawFormat
+        : (videoRenderProvider != null && htmlRenderProvider == null
+            ? 'mp4'
+            : 'png');
+    final viewportWidth = _boundedIntParam(schema, 'viewportWidth',
+        defaultValue: 1280, min: 240, max: 3840);
+    final viewportHeight = _boundedIntParam(schema, 'viewportHeight',
+        defaultValue: 720, min: 240, max: 3840);
+    final fps =
+        _boundedIntParam(schema, 'fps', defaultValue: 30, min: 1, max: 60);
+    final quality = _stringParam(schema, 'quality').isEmpty
+        ? 'looks'
+        : _stringParam(schema, 'quality');
+    final composition = _stringParam(schema, 'composition');
+    final verify =
+        schema.params['verify'] is bool ? schema.params['verify'] as bool : true;
+    final maxBytes = _boundedIntParam(schema, 'maxBytes',
+        defaultValue: 1024 * 1024, min: 1024, max: 4 * 1024 * 1024);
+
+    late final String target;
+    late final String previewUrl;
+    late final String html;
+    late final String source;
+    late final Map<String, String> projectFiles;
+
+    if (pathParam.isNotEmpty || htmlParam.isEmpty) {
+      final resolvedRelative = pathParam.isNotEmpty ? pathParam : 'index.html';
+      target = _resolveWorkspacePath(resolvedRelative);
+      final file = File(target);
+      if (!await file.exists()) {
+        throw _ActionRunnerFailure(
+          'HTML file does not exist for render_motion: ${_relative(target)}',
+          failureKind: ActionFailureKind.processFailed,
+          recoveryActions: const [
+            'Write index.html or pass an existing workspace HTML path before calling render_motion.'
+          ],
+        );
+      }
+      final bytes = await file.readAsBytes();
+      if (bytes.length > maxBytes) {
+        throw _ActionRunnerFailure(
+          'HTML file is too large to render (${bytes.length} bytes).',
+          failureKind: ActionFailureKind.commandBlocked,
+          recoveryActions: const [
+            'Reduce HTML file size before calling render_motion.'
+          ],
+        );
+      }
+      if (_looksBinary(bytes)) {
+        throw const _ActionRunnerFailure(
+          'render_motion only supports UTF-8 text HTML files.',
+          failureKind: ActionFailureKind.commandBlocked,
+          recoveryActions: ['Choose a UTF-8 text HTML file.'],
+        );
+      }
+      html = utf8.decode(bytes, allowMalformed: true);
+      previewUrl = file.uri.toString();
+      source = 'file';
+      final collected = await collectHtmlProjectFiles(file.parent);
+      projectFiles =
+          collected.isNotEmpty ? collected : {p.basename(target): html};
+    } else {
+      html = htmlParam;
+      if (utf8.encode(html).length > maxBytes) {
+        throw const _ActionRunnerFailure(
+          'Inline HTML is too large to render.',
+          failureKind: ActionFailureKind.commandBlocked,
+          recoveryActions: [
+            'Write a smaller HTML file to the workspace and call render_motion with path.'
+          ],
+        );
+      }
+      target = _resolveWorkspacePath('.mobilecode_motion_renders/inline.html');
+      final file = File(target);
+      await file.parent.create(recursive: true);
+      await file.writeAsString(html, flush: true);
+      previewUrl = file.uri.toString();
+      source = 'inline';
+      projectFiles = {'index.html': html};
+    }
+
+    final validation = _analyzeHtmlStructure(html);
+    final digest = computeFilesContentDigest(projectFiles);
+    final baseMetadata = <String, dynamic>{
+      'relativePath': _relative(target),
+      'source': source,
+      'previewUrl': previewUrl,
+      'requestedFormat': requestedFormat,
+      'contentDigest': digest,
+      'viewport': {
+        'width': viewportWidth,
+        'height': viewportHeight,
+      },
+      'fps': fps,
+      'quality': quality,
+      if (composition.isNotEmpty) 'composition': composition,
+      'htmlBytes': validation.htmlBytes,
+      'title': validation.title,
+      'bodyTextPreview': _extractBodyTextPreview(html),
+      'issueCount': validation.issues.length,
+      'issueSeverityCount': validation.issueSeverityCount,
+      'hasStructuralIssues': validation.issues.isNotEmpty,
+      'issues': validation.issues,
+    };
+
+    try {
+      HtmlRenderArtifact? renderedArtifact;
+      var actualFormat = 'metadata';
+      var bitmapCaptured = false;
+
+      if (requestedFormat == 'mp4' && videoRenderProvider != null) {
+        renderedArtifact = await videoRenderProvider!.render(
+          HtmlRenderRequest(
+            sourceUrl: previewUrl,
+            viewportWidth: viewportWidth,
+            viewportHeight: viewportHeight,
+            format: HtmlRenderFormat.mp4,
+            timeout: const Duration(minutes: 5),
+            suggestedName: 'render_motion',
+            inlineHtml: html,
+            sourcePath: target,
+            projectFiles: projectFiles,
+            contentDigest: digest,
+            fps: fps,
+            quality: quality,
+            composition: composition.isEmpty ? null : composition,
+            verify: verify,
+          ),
+        );
+        actualFormat = 'mp4';
+        bitmapCaptured = true;
+      } else if (htmlRenderProvider != null) {
+        renderedArtifact = await htmlRenderProvider!.render(
+          HtmlRenderRequest(
+            sourceUrl: previewUrl,
+            viewportWidth: viewportWidth,
+            viewportHeight: viewportHeight,
+            suggestedName: 'render_motion',
+            inlineHtml: html,
+            sourcePath: target,
+            projectFiles: projectFiles,
+            contentDigest: digest,
+            verify: verify,
+          ),
+        );
+        actualFormat = 'png';
+        bitmapCaptured = true;
+      }
+
+      if (renderedArtifact != null) {
+        final ext = renderedArtifact.format.extension;
+        final materializedPath = _resolveWorkspacePath(
+          '.mobilecode_motion_renders/render_${DateTime.now().millisecondsSinceEpoch}.$ext',
+        );
+        final destFile = File(materializedPath);
+        await destFile.parent.create(recursive: true);
+        await File(renderedArtifact.path).copy(materializedPath);
+        final byteCount = await destFile.length();
+        if (byteCount == 0) {
+          throw StateError(
+              'HTML render provider returned an empty ${ext.toUpperCase()} artifact.');
+        }
+
+        final sanitizedArtifactMetadata = Map<String, dynamic>.from(
+          stripVerifierInternals(renderedArtifact.metadata) as Map,
+        );
+        final defects = sanitizedArtifactMetadata['defects'] ??
+            (sanitizedArtifactMetadata['verification'] is Map
+                ? (sanitizedArtifactMetadata['verification'] as Map)['defects']
+                : null);
+
+        final digestMismatch = renderedArtifact.isStaleForDigest(digest);
+        final verifiedCurrentRender = !digestMismatch &&
+            (renderedArtifact.metadata.containsKey('verifiedCurrentRender')
+                ? renderedArtifact.verifiedCurrentRender
+                : verify);
+
+        final metadata = <String, dynamic>{
+          ...sanitizedArtifactMetadata,
+          ...baseMetadata,
+          'status': actualFormat == 'mp4' ? 'video_rendered' : 'bitmap_captured',
+          'format': actualFormat,
+          'artifactPath': _relative(materializedPath),
+          'artifactMimeType': renderedArtifact.mimeType,
+          'artifactBytes': byteCount,
+          'artifactSha256': renderedArtifact.sha256,
+          'bitmapCaptured': bitmapCaptured,
+          'renderBackend': renderedArtifact.backend,
+          'renderedAt': renderedArtifact.createdAt.toIso8601String(),
+          'contentDigest': digest,
+          'verifiedCurrentRender': verifiedCurrentRender,
+          if (renderedArtifact.keyframeStripUrl != null &&
+              renderedArtifact.keyframeStripUrl!.isNotEmpty)
+            'keyframeStripUrl': renderedArtifact.keyframeStripUrl,
+          if (defects != null) 'defects': defects,
+        };
+
+        final evidence = ActionEvidence(
+          evidenceId: schema.requestId ?? generateEvidenceId(),
+          actionName: MobileCodeAction.renderMotion,
+          paramsSummary: schema.paramsSummary.isEmpty
+              ? 'render_motion ${_relative(target)} ($actualFormat)'
+              : schema.paramsSummary,
+          startedAt: startedAt,
+          endedAt: DateTime.now(),
+          success: true,
+          artifactPaths: [target, materializedPath],
+          urls: [
+            previewUrl,
+            if (renderedArtifact.keyframeStripUrl != null &&
+                renderedArtifact.keyframeStripUrl!.isNotEmpty)
+              renderedArtifact.keyframeStripUrl!,
+          ],
+          logs: [
+            'Rendered ${_relative(target)} as $actualFormat via ${renderedArtifact.backend} ($byteCount bytes).',
+            'Bound verified_current_render=$verifiedCurrentRender to contentDigest=$digest.',
+            if (validation.issues.isNotEmpty)
+              'HTML validation reported ${validation.issues.length} structural warning(s).',
+          ],
+          metadata: metadata,
+        );
+        evidenceStore.add(evidence);
+        return ActionRunnerResult(
+          evidence: evidence,
+          text:
+              'Rendered ${_relative(target)} ($actualFormat, $byteCount bytes, contentDigest=$digest, verifiedCurrentRender=$verifiedCurrentRender, htmlIssues=${validation.issues.length}).',
+          path: materializedPath,
+          url: previewUrl,
+        );
+      }
+
+      // Fallback when no bitmap/video render provider is attached: record
+      // validated metadata snapshot with explicit bitmapCaptured: false.
+      final snapshotPath = _resolveWorkspacePath(
+        '.mobilecode_motion_renders/metadata_${DateTime.now().millisecondsSinceEpoch}.json',
+      );
+      final metadata = <String, dynamic>{
+        ...baseMetadata,
+        'status': 'metadata_captured',
+        'captureMode': 'metadata',
+        'format': 'metadata',
+        'artifactPath': _relative(snapshotPath),
+        'bitmapCaptured': false,
+        'contentDigest': digest,
+        'verifiedCurrentRender': true,
+      };
+      final snapshotFile = File(snapshotPath);
+      await snapshotFile.parent.create(recursive: true);
+      await snapshotFile.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(metadata),
+        flush: true,
+      );
+
+      final evidence = ActionEvidence(
+        evidenceId: schema.requestId ?? generateEvidenceId(),
+        actionName: MobileCodeAction.renderMotion,
+        paramsSummary: schema.paramsSummary.isEmpty
+            ? 'render_motion ${_relative(target)} (metadata)'
+            : schema.paramsSummary,
+        startedAt: startedAt,
+        endedAt: DateTime.now(),
+        success: true,
+        artifactPaths: [target, snapshotPath],
+        urls: [previewUrl],
+        logs: [
+          'Validated ${_relative(target)} and saved metadata snapshot (bitmapCaptured=false).',
+          'Bound verified_current_render to contentDigest=$digest.',
+        ],
+        metadata: metadata,
+      );
+      evidenceStore.add(evidence);
+      return ActionRunnerResult(
+        evidence: evidence,
+        text:
+            'Validated ${_relative(target)} metadata snapshot (bitmapCaptured=false, contentDigest=$digest, verifiedCurrentRender=true, htmlIssues=${validation.issues.length}).',
+        path: snapshotPath,
+        url: previewUrl,
+      );
+    } on HtmlRenderException catch (error) {
+      if (error.isUnknownInfrastructure) {
+        final evidence = ActionEvidence.failed(
+          evidenceId: schema.requestId ?? generateEvidenceId(),
+          actionName: MobileCodeAction.renderMotion,
+          paramsSummary: schema.paramsSummary.isEmpty
+              ? 'render_motion ${_relative(target)}'
+              : schema.paramsSummary,
+          startedAt: startedAt,
+          failureKind: ActionFailureKind.networkUnavailable,
+          recoveryActions: error.recoveryActions.isNotEmpty
+              ? error.recoveryActions
+              : const [
+                  'Verify the Mac Moti Render Worker is running and reachable, then retry render_motion.'
+                ],
+          logs: [
+            'Render infrastructure error (status=unknown): ${_compact(error.message, 360)}',
+          ],
+          metadata: {
+            'status': 'unknown',
+            'errorKind': 'infrastructure_error',
+            'contentDigest': digest,
+            'verifiedCurrentRender': false,
+            'relativePath': _relative(target),
+            'requestedFormat': requestedFormat,
+            if (error.statusCode != null) 'statusCode': error.statusCode,
+          },
+        );
+        evidenceStore.add(evidence);
+        return ActionRunnerResult(
+          evidence: evidence,
+          path: target,
+          url: previewUrl,
+        );
+      }
+
+      final isAuth = error.errorKind == HtmlRenderErrorKind.authFailed;
+      final errorKindLabel = isAuth ? 'auth_failed' : 'content_error';
+      final failureKind =
+          isAuth ? ActionFailureKind.authFailed : ActionFailureKind.processFailed;
+      final serializedDefects =
+          error.defects.map((defect) => defect.toJson()).toList();
+      final evidence = ActionEvidence.failed(
+        evidenceId: schema.requestId ?? generateEvidenceId(),
+        actionName: MobileCodeAction.renderMotion,
+        paramsSummary: schema.paramsSummary.isEmpty
+            ? 'render_motion ${_relative(target)}'
+            : schema.paramsSummary,
+        startedAt: startedAt,
+        failureKind: failureKind,
+        recoveryActions: error.recoveryActions.isNotEmpty
+            ? error.recoveryActions
+            : isAuth
+                ? const [
+                    'Check the render worker authentication token and retry.'
+                  ]
+                : const [
+                    'Inspect the reported render defects, update the HTML/motion code, and call render_motion again.'
+                  ],
+        logs: [
+          'render_motion failed ($errorKindLabel): ${_compact(error.message, 360)}',
+        ],
+        metadata: {
+          'status': 'failed',
+          'errorKind': errorKindLabel,
+          'contentDigest': digest,
+          'verifiedCurrentRender': false,
+          'relativePath': _relative(target),
+          'requestedFormat': requestedFormat,
+          if (serializedDefects.isNotEmpty) 'defects': serializedDefects,
+          if (error.statusCode != null) 'statusCode': error.statusCode,
+        },
+      );
+      evidenceStore.add(evidence);
+      return ActionRunnerResult(
+        evidence: evidence,
+        path: target,
+        url: previewUrl,
+      );
+    } on SocketException catch (error) {
+      final evidence = ActionEvidence.failed(
+        evidenceId: schema.requestId ?? generateEvidenceId(),
+        actionName: MobileCodeAction.renderMotion,
+        paramsSummary: schema.paramsSummary.isEmpty
+            ? 'render_motion ${_relative(target)}'
+            : schema.paramsSummary,
+        startedAt: startedAt,
+        failureKind: ActionFailureKind.networkUnavailable,
+        recoveryActions: const [
+          'Verify the render worker and network/SSH tunnel are reachable, then retry render_motion.'
+        ],
+        logs: [
+          'Render worker unreachable (status=unknown): ${_compact(error.toString(), 360)}',
+        ],
+        metadata: {
+          'status': 'unknown',
+          'errorKind': 'infrastructure_error',
+          'contentDigest': digest,
+          'verifiedCurrentRender': false,
+          'relativePath': _relative(target),
+          'requestedFormat': requestedFormat,
+        },
+      );
+      evidenceStore.add(evidence);
+      return ActionRunnerResult(
+        evidence: evidence,
+        path: target,
+        url: previewUrl,
+      );
+    } on TimeoutException catch (error) {
+      final evidence = ActionEvidence.failed(
+        evidenceId: schema.requestId ?? generateEvidenceId(),
+        actionName: MobileCodeAction.renderMotion,
+        paramsSummary: schema.paramsSummary.isEmpty
+            ? 'render_motion ${_relative(target)}'
+            : schema.paramsSummary,
+        startedAt: startedAt,
+        failureKind: ActionFailureKind.networkUnavailable,
+        recoveryActions: const [
+          'Render worker timed out; verify worker load/connectivity and retry render_motion.'
+        ],
+        logs: [
+          'Render worker timed out (status=unknown): ${_compact(error.toString(), 360)}',
+        ],
+        metadata: {
+          'status': 'unknown',
+          'errorKind': 'infrastructure_error',
+          'contentDigest': digest,
+          'verifiedCurrentRender': false,
+          'relativePath': _relative(target),
+          'requestedFormat': requestedFormat,
+        },
+      );
+      evidenceStore.add(evidence);
+      return ActionRunnerResult(
+        evidence: evidence,
+        path: target,
+        url: previewUrl,
+      );
+    } on Object catch (error) {
+      final evidence = ActionEvidence.failed(
+        evidenceId: schema.requestId ?? generateEvidenceId(),
+        actionName: MobileCodeAction.renderMotion,
+        paramsSummary: schema.paramsSummary.isEmpty
+            ? 'render_motion ${_relative(target)}'
+            : schema.paramsSummary,
+        startedAt: startedAt,
+        failureKind: ActionFailureKind.processFailed,
+        recoveryActions: const [
+          'Inspect the render error, fix any HTML/runtime issues, and retry render_motion.'
+        ],
+        logs: [
+          'render_motion failed: ${_compact(error.toString(), 360)}',
+        ],
+        metadata: {
+          'status': 'failed',
+          'errorKind': 'content_error',
+          'contentDigest': digest,
+          'verifiedCurrentRender': false,
+          'relativePath': _relative(target),
+          'requestedFormat': requestedFormat,
+        },
+      );
+      evidenceStore.add(evidence);
+      return ActionRunnerResult(
+        evidence: evidence,
+        path: target,
+        url: previewUrl,
+      );
+    }
+  }
+
   ActionRunnerResult _unsupported(ActionSchema schema, DateTime startedAt) {
     return _recordFailure(
       schema,
@@ -4280,6 +4762,20 @@ class ActionRunner {
     if (singleLine.length <= limit) return singleLine;
     return '${singleLine.substring(0, limit - 1)}...';
   }
+}
+
+class _HtmlStructureValidation {
+  const _HtmlStructureValidation({
+    required this.issues,
+    required this.issueSeverityCount,
+    required this.title,
+    required this.htmlBytes,
+  });
+
+  final List<Map<String, dynamic>> issues;
+  final Map<String, int> issueSeverityCount;
+  final String title;
+  final int htmlBytes;
 }
 
 class _UnifiedFilePatch {

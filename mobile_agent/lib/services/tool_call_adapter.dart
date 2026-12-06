@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../core/evidence/action_runner.dart';
 import '../core/evidence/evidence_model.dart';
 import 'cli_hub_catalog_service.dart';
+import 'harness_efficiency.dart';
 
 enum ToolChoiceMode {
   auto,
@@ -121,24 +122,38 @@ class ProviderToolCall {
     required this.name,
     required this.arguments,
     this.index,
+    this.truncationHint,
+    this.compactedArguments,
   });
 
   final String id;
   final String name;
   final Map<String, dynamic> arguments;
   final int? index;
+  final String? truncationHint;
+  final String? compactedArguments;
 
   bool get isReportResult => name == 'report_result';
   bool get isSubAgentLiteTool =>
       name == 'agent_open' || name == 'agent_eval' || name == 'agent_close';
 
-  Map<String, dynamic> toProviderJson() {
+  Map<String, dynamic> toProviderJson({String? finishReason}) {
+    var encodedArgs = compactedArguments;
+    if (encodedArgs == null) {
+      final rawEncoded = jsonEncode(arguments);
+      final compaction = compactTruncatedArguments(
+        rawEncoded,
+        finishReason: finishReason,
+      );
+      encodedArgs =
+          compaction.wasCompacted ? compaction.compactedArguments : rawEncoded;
+    }
     return {
       'id': id,
       'type': 'function',
       'function': {
         'name': name,
-        'arguments': jsonEncode(arguments),
+        'arguments': encodedArgs,
       },
     };
   }
@@ -164,10 +179,13 @@ class OpenAiToolCallStreamAssembler {
   final Map<int, _StreamingToolCallBuilder> _builders = {};
   final StringBuffer _contentBuffer = StringBuffer();
   final StringBuffer _reasoningBuffer = StringBuffer();
+  String? _finishReason;
 
   String get content => _contentBuffer.toString();
 
   String get reasoningContent => _reasoningBuffer.toString();
+
+  String? get finishReason => _finishReason;
 
   List<OpenAiStreamingToolCallProgress> get progress {
     final builders = _builders.values.toList()
@@ -198,6 +216,11 @@ class OpenAiToolCallStreamAssembler {
     if (choices is! List || choices.isEmpty) return;
     for (final choice in choices) {
       if (choice is! Map<String, dynamic>) continue;
+      final choiceFinishReason = choice['finish_reason'];
+      if (choiceFinishReason is String &&
+          choiceFinishReason.trim().isNotEmpty) {
+        _finishReason = choiceFinishReason.trim();
+      }
       final delta = choice['delta'];
       if (delta is Map<String, dynamic>) {
         _appendChunkText(_contentBuffer, delta['content']);
@@ -225,7 +248,7 @@ class OpenAiToolCallStreamAssembler {
     final calls = _builders.values.toList()
       ..sort((a, b) => a.index.compareTo(b.index));
     return calls
-        .map((builder) => builder.finish())
+        .map((builder) => builder.finish(finishReason: _finishReason))
         .whereType<ProviderToolCall>()
         .toList();
   }
@@ -271,14 +294,15 @@ class _StreamingToolCallBuilder {
     }
   }
 
-  ProviderToolCall? finish() {
+  ProviderToolCall? finish({String? finishReason}) {
     final callName = name;
     if (callName == null || callName.isEmpty) return null;
-    return ProviderToolCall(
+    return _buildProviderToolCall(
       id: id ?? 'tool_call_$index',
       name: callName,
-      arguments: _parseArguments(arguments.toString()),
+      rawArguments: arguments.toString(),
       index: index,
+      finishReason: finishReason,
     );
   }
 }
@@ -319,7 +343,7 @@ class OpenAiCompatibleToolCallAdapter {
 
   String get systemInstruction => [
         'When a mobile coding request needs a file or preview, use the provided tools instead of only describing the result.',
-        'MobileCode tools may include list_files, find_files, grep_files, project_summary, detect_project_type, change_history, virtual_status, agent_open, agent_eval, agent_close, web_search, fetch_url, lark_readiness, lark_wiki_list_spaces, lark_docx_create, lark_docx_append_blocks, lark_sheets_append, lark_bitable_create_records, lark_drive_upload_preview, write_file, read_file, copy_file, mkdir, delete_file, move_file, save_snapshot, virtual_diff, restore_snapshot, validate_html, validate_json, validate_markdown, apply_patch, preview_html, preview_snapshot, termux_task_start, cli_hub_task, raw_shell, and report_result; only call tools exposed in the current request.',
+        'MobileCode tools may include list_files, find_files, grep_files, project_summary, detect_project_type, change_history, virtual_status, agent_open, agent_eval, agent_close, web_search, fetch_url, lark_readiness, lark_wiki_list_spaces, lark_docx_create, lark_docx_append_blocks, lark_sheets_append, lark_bitable_create_records, lark_drive_upload_preview, write_file, read_file, copy_file, mkdir, delete_file, move_file, save_snapshot, virtual_diff, restore_snapshot, validate_html, validate_json, validate_markdown, apply_patch, preview_html, preview_snapshot, render_motion, termux_task_start, cli_hub_task, raw_shell, and report_result; only call tools exposed in the current request.',
         'Use web_search/fetch_url only for public reference gathering. Use preview_snapshot after preview_html when the user asks for a visible product check.',
         'Use project_summary/detect_project_type/list_files/find_files instead of shell pwd/tree/ls/find, grep_files instead of shell grep/rg, change_history/virtual_status/save_snapshot/virtual_diff/restore_snapshot instead of shell git status/git log/diff/restore, copy_file instead of shell cp, mkdir instead of shell mkdir, move_file instead of shell mv, delete_file instead of shell rm, validate_html/validate_json/validate_markdown instead of ad-hoc validators, and apply_patch instead of shell patch/git apply. termux_task_start and cli_hub_task are typed helper routes only when exposed.',
         'Use cli_hub_task for catalog-declared CLI Hub tasks such as github-cli.github_cli_auth_status; never pass command, cmd, shell, token, cookie, secret, .env, or credential-like fields in its payload. For install/auth/mutation tasks, request a preview first; only include payload.approved=true after the app has captured explicit user approval.',
@@ -406,11 +430,12 @@ class OpenAiCompatibleToolCallAdapter {
       if (function is! Map<String, dynamic>) continue;
       final name = function['name'];
       if (name is! String || name.trim().isEmpty) continue;
-      calls.add(ProviderToolCall(
+      calls.add(_buildProviderToolCall(
         id: raw['id'] as String? ?? 'tool_call_$i',
         name: name.trim(),
-        arguments: _parseArguments(function['arguments']),
+        rawArguments: function['arguments'],
         index: _intValue(raw['index']) ?? i,
+        finishReason: finishReason,
       ));
     }
 
@@ -430,8 +455,9 @@ class OpenAiCompatibleToolCallAdapter {
       if (response.reasoningContent != null &&
           response.reasoningContent!.isNotEmpty)
         'reasoning_content': response.reasoningContent,
-      'tool_calls':
-          response.toolCalls.map((call) => call.toProviderJson()).toList(),
+      'tool_calls': response.toolCalls
+          .map((call) => call.toProviderJson(finishReason: response.finishReason))
+          .toList(),
     };
   }
 
@@ -832,6 +858,25 @@ class OpenAiCompatibleToolCallAdapter {
                 _intArg(args, 'viewport_height', defaultValue: 844),
           },
         );
+      case 'render_motion':
+        return ActionSchema(
+          actionName: MobileCodeAction.renderMotion,
+          requestId: call.id,
+          paramsSummary: 'provider-native render_motion',
+          params: {
+            'path': _stringArg(args, 'path'),
+            'html': _stringArg(args, 'html'),
+            'format': _stringArg(args, 'format'),
+            'viewportWidth':
+                _intArg(args, 'viewport_width', defaultValue: 1280),
+            'viewportHeight':
+                _intArg(args, 'viewport_height', defaultValue: 720),
+            'fps': _intArg(args, 'fps', defaultValue: 30),
+            'quality': _stringArg(args, 'quality'),
+            'composition': _stringArg(args, 'composition'),
+            'verify': _boolArg(args, 'verify', defaultValue: true),
+          },
+        );
       case 'termux_task_start':
         return ActionSchema(
           actionName: MobileCodeAction.termuxTaskStart,
@@ -884,9 +929,21 @@ class OpenAiCompatibleToolCallAdapter {
   Map<String, dynamic> buildToolResultMessage(
       ProviderToolCall call, ActionRunnerResult result,
       {String? observationHint}) {
-    final payload = _actionResultPayload(result);
-    if (observationHint != null && observationHint.trim().isNotEmpty) {
-      payload['observationHint'] = observationHint.trim();
+    final payload = compactToolResultPayload(
+      result,
+      basePayload: _actionResultPayload(result),
+    );
+    final combinedHints = <String>[
+      if (observationHint != null && observationHint.trim().isNotEmpty)
+        observationHint.trim(),
+      if (call.truncationHint != null &&
+          call.truncationHint!.trim().isNotEmpty &&
+          (observationHint == null ||
+              !observationHint.contains(call.truncationHint!.trim())))
+        call.truncationHint!.trim(),
+    ];
+    if (combinedHints.isNotEmpty) {
+      payload['observationHint'] = combinedHints.join('\n');
     }
     return {
       'role': 'tool',
@@ -1821,6 +1878,67 @@ class OpenAiCompatibleToolCallAdapter {
         ],
       ),
       functionTool(
+        name: 'render_motion',
+        description:
+            'Atomically validate HTML structure, compute canonical contentDigest, and render a motion MP4 (via video render worker when available) or PNG/metadata snapshot bound to verified_current_render.',
+        properties: const {
+          'path': {
+            'type': 'string',
+            'description':
+                'Relative HTML file path inside the workspace (defaults to "index.html"), or an empty string when html is provided.'
+          },
+          'html': {
+            'type': 'string',
+            'description':
+                'Inline HTML to validate and render, or an empty string when path is provided.'
+          },
+          'format': {
+            'type': 'string',
+            'enum': ['mp4', 'png'],
+            'description':
+                'Target output format: "mp4" for video worker render or "png" for local snapshot.'
+          },
+          'viewport_width': {
+            'type': 'integer',
+            'description': 'Render viewport width in pixels.'
+          },
+          'viewport_height': {
+            'type': 'integer',
+            'description': 'Render viewport height in pixels.'
+          },
+          'fps': {
+            'type': 'integer',
+            'description': 'Frames per second for MP4 rendering, 1 to 60.'
+          },
+          'quality': {
+            'type': 'string',
+            'description':
+                'Render quality preset such as "draft", "looks", or "delivery".'
+          },
+          'composition': {
+            'type': 'string',
+            'description':
+                'Optional composition identifier, or empty string for root composition.'
+          },
+          'verify': {
+            'type': 'boolean',
+            'description':
+                'Whether to run media verification checks on the rendered artifact.'
+          },
+        },
+        required: const [
+          'path',
+          'html',
+          'format',
+          'viewport_width',
+          'viewport_height',
+          'fps',
+          'quality',
+          'composition',
+          'verify',
+        ],
+      ),
+      functionTool(
         name: 'termux_task_start',
         description:
             'Start a typed Termux/MobileCode Helper task when the helper route is configured. This is not raw shell; only named task kinds are accepted and stdout/stderr are evidence-backed.',
@@ -2109,6 +2227,61 @@ String _messageContent(Object? content) {
     return parts.join('\n\n');
   }
   return '';
+}
+
+ProviderToolCall _buildProviderToolCall({
+  required String id,
+  required String name,
+  required Object? rawArguments,
+  int? index,
+  String? finishReason,
+}) {
+  if (rawArguments is String && rawArguments.trim().isNotEmpty) {
+    final compaction = compactTruncatedArguments(
+      rawArguments,
+      finishReason: finishReason,
+    );
+    final isCompleteHtmlRecovery = compaction.wasCompacted &&
+        compaction.reason == 'truncated_json' &&
+        (finishReason == null || finishReason.toLowerCase() != 'length') &&
+        _hasCompleteHtmlDocument(rawArguments);
+    if (compaction.wasCompacted && !isCompleteHtmlRecovery) {
+      Map<String, dynamic> compactedMap = const {};
+      try {
+        final decoded = jsonDecode(compaction.compactedArguments);
+        if (decoded is Map<String, dynamic>) {
+          compactedMap = decoded;
+        } else if (decoded is Map) {
+          compactedMap = Map<String, dynamic>.from(decoded);
+        }
+      } catch (_) {
+        compactedMap = const {};
+      }
+      return ProviderToolCall(
+        id: id,
+        name: name,
+        arguments: compactedMap,
+        index: index,
+        truncationHint: compaction.recoveryHint,
+        compactedArguments: compaction.compactedArguments,
+      );
+    }
+  }
+  return ProviderToolCall(
+    id: id,
+    name: name,
+    arguments: _parseArguments(rawArguments),
+    index: index,
+  );
+}
+
+bool _hasCompleteHtmlDocument(String raw) {
+  final lower = raw.toLowerCase();
+  final doctypeStart = lower.indexOf('<!doctype html');
+  final htmlStart = doctypeStart >= 0 ? doctypeStart : lower.indexOf('<html');
+  if (htmlStart < 0) return false;
+  final htmlEnd = lower.lastIndexOf('</html>');
+  return htmlEnd > htmlStart;
 }
 
 Map<String, dynamic> _parseArguments(Object? value) {

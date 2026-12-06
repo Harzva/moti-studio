@@ -8,6 +8,7 @@ import 'package:mobile_agent/core/evidence/evidence_model.dart';
 import 'package:mobile_agent/services/agent_loop_controller.dart';
 import 'package:mobile_agent/services/device_automation_provider.dart';
 import 'package:mobile_agent/services/harness_permission_service.dart';
+import 'package:mobile_agent/services/html_render_provider.dart';
 import 'package:mobile_agent/services/tool_call_adapter.dart';
 
 void main() {
@@ -2230,4 +2231,771 @@ void main() {
     expect(store.failures().single.logs.join(' '),
         contains('already changed successfully'));
   });
+
+  test('render_motion is exposed in write-capable presets and omitted in reviewer',
+      () {
+    expect(AgentPreset.autoAgent.allowedToolNames, contains('render_motion'));
+    expect(AgentPreset.builder.allowedToolNames, contains('render_motion'));
+    expect(AgentPreset.researchBuilder.allowedToolNames,
+        contains('render_motion'));
+    expect(AgentPreset.repair.allowedToolNames, contains('render_motion'));
+    expect(AgentPreset.reviewer.allowedToolNames,
+        isNot(contains('render_motion')));
+  });
+
+  test(
+      'atomic render_motion binds contentDigest and verifiedCurrentRender, clears writeNeedsVerification, and strips verifier scores',
+      () async {
+    final fakeMp4 = File('${workspace.path}/_fake_worker_out.mp4');
+    await fakeMp4.writeAsBytes(const [0, 0, 0, 24, 102, 116, 121, 112]);
+    HtmlRenderRequest? capturedRequest;
+    final fakeVideoProvider = _FakeMotionRenderProvider((request) async {
+      capturedRequest = request;
+      return HtmlRenderArtifact(
+        path: fakeMp4.path,
+        format: HtmlRenderFormat.mp4,
+        mimeType: 'video/mp4',
+        bytes: 8,
+        sha256: 'raw-mp4-sha256',
+        width: request.viewportWidth,
+        height: request.viewportHeight,
+        backend: 'moti_hyperframes_worker',
+        metadata: {
+          'contentDigest': request.contentDigest,
+          'verifiedCurrentRender': true,
+          'keyframeStripUrl': 'http://127.0.0.1:8790/v1/artifacts/1/keyframes.png',
+          'rawScore': 0.93,
+          'dinoScore': 0.88,
+          'verifierWeights': {'motion': 0.5},
+          'pixelDiff': 0.02,
+          'reward': 1.1,
+          'img_diff': [0.01],
+        },
+      );
+    });
+    final runner = ActionRunner(
+      workspaceRootPath: workspace.path,
+      evidenceStore: store,
+      videoRenderProvider: fakeVideoProvider,
+    );
+    final controller = AgentLoopController(
+      adapter: adapter,
+      actionRunner: runner,
+      preset: AgentPreset.builder,
+    );
+    Map<String, dynamic>? renderToolPayload;
+
+    final result = await controller.run(
+      initialMessages: const [
+        {'role': 'user', 'content': 'create and render a kinetic launch clip'},
+      ],
+      requestModel: (messages, {required round}) async {
+        if (round == 1) {
+          return const ProviderToolCallResponse(
+            content: '',
+            toolCalls: [
+              ProviderToolCall(
+                id: 'call_write_motion',
+                name: 'write_file',
+                arguments: {
+                  'path': 'index.html',
+                  'content':
+                      '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Launch</title></head><body><h1>Hello Motion</h1></body></html>',
+                  'overwrite': true,
+                },
+              ),
+              ProviderToolCall(
+                id: 'call_render_mp4',
+                name: 'render_motion',
+                arguments: {
+                  'path': 'index.html',
+                  'html': '',
+                  'format': 'mp4',
+                  'viewport_width': 1280,
+                  'viewport_height': 720,
+                  'fps': 30,
+                  'quality': 'looks',
+                  'composition': '',
+                  'verify': true,
+                },
+              ),
+            ],
+          );
+        }
+        final toolMsg =
+            messages.lastWhere((m) => m['tool_call_id'] == 'call_render_mp4');
+        renderToolPayload =
+            jsonDecode(toolMsg['content'].toString()) as Map<String, dynamic>;
+
+        return const ProviderToolCallResponse(
+          content: '',
+          toolCalls: [
+            ProviderToolCall(
+              id: 'call_report_motion',
+              name: 'report_result',
+              arguments: {
+                'status': 'success',
+                'summary': 'Motion clip rendered and verified.',
+                'detail': 'Verified current render artifact.',
+              },
+            ),
+          ],
+        );
+      },
+    );
+
+    expect(capturedRequest, isNotNull);
+    expect(capturedRequest!.format, HtmlRenderFormat.mp4);
+    expect(
+      capturedRequest!.timeout,
+      greaterThanOrEqualTo(const Duration(minutes: 5)),
+    );
+    expect(capturedRequest!.projectFiles, contains('index.html'));
+    expect(capturedRequest!.contentDigest, isNotEmpty);
+
+    final expectedDigest =
+        computeFilesContentDigest(capturedRequest!.projectFiles!);
+    expect(capturedRequest!.contentDigest, expectedDigest);
+    expect(result.verifiedRenderDigest, expectedDigest);
+    expect(result.renderStale, isFalse);
+    expect(result.staleRenderWarning, isNull);
+
+    expect(renderToolPayload, isNotNull);
+    expect(renderToolPayload!['success'], isTrue);
+    expect(renderToolPayload!['contentDigest'], expectedDigest);
+    expect(renderToolPayload!['verifiedCurrentRender'], isTrue);
+    final encodedPayload = jsonEncode(renderToolPayload);
+    expect(encodedPayload, isNot(contains('rawScore')));
+    expect(encodedPayload, isNot(contains('dinoScore')));
+    expect(encodedPayload, isNot(contains('verifierWeights')));
+    expect(encodedPayload, isNot(contains('pixelDiff')));
+    expect(encodedPayload, isNot(contains('img_diff')));
+    expect((renderToolPayload!['metadata'] as Map).containsKey('artifactSha256'),
+        isFalse);
+
+    final storedRender = store.getById('call_render_mp4')!;
+    expect(storedRender.actionName, MobileCodeAction.renderMotion);
+    expect(storedRender.metadata['contentDigest'], expectedDigest);
+    expect(storedRender.metadata['verifiedCurrentRender'], isTrue);
+    expect(storedRender.metadata['format'], 'mp4');
+    expect(storedRender.metadata['artifactPath'],
+        contains('.mobilecode_motion_renders'));
+  });
+
+  test(
+      'render_motion classifies infrastructure errors as networkUnavailable (status=unknown), never HTML code error',
+      () async {
+    await File('${workspace.path}/index.html').writeAsString(
+      '<!doctype html><html><head><title>Test</title></head><body>Hi</body></html>',
+    );
+    final failingProvider = _FakeMotionRenderProvider((request) async {
+      throw HtmlRenderException(
+        'Connection refused to 127.0.0.1:8790',
+        errorKind: HtmlRenderErrorKind.infrastructureError,
+        statusCode: 503,
+        contentDigest: request.contentDigest,
+        recoveryActions: const [
+          'Verify the Mac Moti Render Worker and SSH tunnel are active.'
+        ],
+      );
+    });
+    final runner = ActionRunner(
+      workspaceRootPath: workspace.path,
+      evidenceStore: store,
+      videoRenderProvider: failingProvider,
+    );
+    final controller = AgentLoopController(
+      adapter: adapter,
+      actionRunner: runner,
+      preset: AgentPreset.builder,
+    );
+    Map<String, dynamic>? toolPayload;
+
+    await controller.run(
+      initialMessages: const [
+        {'role': 'user', 'content': 'render index.html'},
+      ],
+      requestModel: (messages, {required round}) async {
+        if (round == 1) {
+          return const ProviderToolCallResponse(
+            content: '',
+            toolCalls: [
+              ProviderToolCall(
+                id: 'call_render_infra_fail',
+                name: 'render_motion',
+                arguments: {
+                  'path': 'index.html',
+                  'html': '',
+                  'format': 'mp4',
+                  'viewport_width': 1280,
+                  'viewport_height': 720,
+                  'fps': 30,
+                  'quality': 'looks',
+                  'composition': '',
+                  'verify': true,
+                },
+              ),
+            ],
+          );
+        }
+        final msg = messages
+            .lastWhere((m) => m['tool_call_id'] == 'call_render_infra_fail');
+        toolPayload =
+            jsonDecode(msg['content'].toString()) as Map<String, dynamic>;
+        return const ProviderToolCallResponse(
+          content: '',
+          toolCalls: [
+            ProviderToolCall(
+              id: 'call_report_infra',
+              name: 'report_result',
+              arguments: {
+                'status': 'blocked',
+                'summary': 'Worker unavailable.',
+                'detail': 'Infrastructure error, not HTML error.',
+              },
+            ),
+          ],
+        );
+      },
+    );
+
+    final evidence = store.getById('call_render_infra_fail')!;
+    expect(evidence.success, isFalse);
+    expect(evidence.failureKind, ActionFailureKind.networkUnavailable);
+    expect(evidence.metadata['status'], 'unknown');
+    expect(evidence.metadata['errorKind'], 'infrastructure_error');
+    expect(evidence.metadata['contentDigest'], isNotEmpty);
+
+    expect(toolPayload, isNotNull);
+    expect(toolPayload!['success'], isFalse);
+    expect(toolPayload!['failureKind'], ActionFailureKind.networkUnavailable);
+    expect(toolPayload!['errorKind'], 'infrastructure_error');
+    expect(toolPayload!['observationHint'], contains('status=unknown'));
+  });
+
+  test(
+      'mutating after render_motion invalidates verified render and records staleRenderWarning on report_result',
+      () async {
+    final runner = ActionRunner(
+      workspaceRootPath: workspace.path,
+      evidenceStore: store,
+    );
+    final controller = AgentLoopController(
+      adapter: adapter,
+      actionRunner: runner,
+      preset: AgentPreset.builder,
+    );
+    final events = <AgentLoopEvent>[];
+
+    final result = await controller.run(
+      initialMessages: const [
+        {'role': 'user', 'content': 'build, render, then edit'},
+      ],
+      onEvent: events.add,
+      requestModel: (messages, {required round}) async {
+        if (round == 1) {
+          return const ProviderToolCallResponse(
+            content: '',
+            toolCalls: [
+              ProviderToolCall(
+                id: 'call_write_v1',
+                name: 'write_file',
+                arguments: {
+                  'path': 'index.html',
+                  'content': '<!doctype html><html><title>V1</title><body>V1</body></html>',
+                  'overwrite': true,
+                },
+              ),
+              ProviderToolCall(
+                id: 'call_render_v1',
+                name: 'render_motion',
+                arguments: {
+                  'path': 'index.html',
+                  'html': '',
+                  'format': 'png',
+                  'viewport_width': 1280,
+                  'viewport_height': 720,
+                  'fps': 30,
+                  'quality': 'looks',
+                  'composition': '',
+                  'verify': true,
+                },
+              ),
+            ],
+          );
+        }
+        if (round == 2) {
+          // render_motion cleared writeNeedsVerification so write_file succeeds,
+          // and mutating invalidates the previous render!
+          return const ProviderToolCallResponse(
+            content: '',
+            toolCalls: [
+              ProviderToolCall(
+                id: 'call_write_v2',
+                name: 'write_file',
+                arguments: {
+                  'path': 'index.html',
+                  'content': '<!doctype html><html><title>V2</title><body>V2</body></html>',
+                  'overwrite': true,
+                },
+              ),
+            ],
+          );
+        }
+        return const ProviderToolCallResponse(
+          content: '',
+          toolCalls: [
+            ProviderToolCall(
+              id: 'call_report_stale',
+              name: 'report_result',
+              arguments: {
+                'status': 'success',
+                'summary': 'Reported after editing.',
+                'detail': 'Did not re-render v2.',
+              },
+            ),
+          ],
+        );
+      },
+    );
+
+    // Metadata fallback succeeded on round 1 with explicit bitmapCaptured: false.
+    final renderEvidence = store.getById('call_render_v1')!;
+    expect(renderEvidence.success, isTrue);
+    expect(renderEvidence.metadata['bitmapCaptured'], isFalse);
+    expect(renderEvidence.metadata['verifiedCurrentRender'], isTrue);
+
+    // Round 2 write succeeded (proving render_motion cleared writeNeedsVerification).
+    expect(await File('${workspace.path}/index.html').readAsString(),
+        contains('V2'));
+
+    // Reporting without re-rendering flags stale render warning!
+    expect(result.renderStale, isTrue);
+    expect(result.verifiedRenderDigest, isNull);
+    expect(result.staleRenderWarning, isNotNull);
+    expect(result.staleRenderWarning, contains('Stale render warning'));
+
+    final completedEvent = events
+        .lastWhere((event) => event.type == AgentLoopEventType.completed);
+    expect(completedEvent.evidenceMetadata['renderStale'], isTrue);
+    expect(
+      completedEvent.evidenceMetadata['staleRenderWarning'],
+      contains('Stale render warning'),
+    );
+  });
+
+  test(
+      'anti-readonly-paralysis fires after readonlyStreakThreshold for write presets and not for reviewer',
+      () async {
+    await File('${workspace.path}/index.html')
+        .writeAsString('<!doctype html><html><body>Read me</body></html>');
+    final runner = ActionRunner(
+      workspaceRootPath: workspace.path,
+      evidenceStore: store,
+    );
+
+    final builderController = AgentLoopController(
+      adapter: adapter,
+      actionRunner: runner,
+      preset: AgentPreset.builder,
+    );
+    Map<String, dynamic>? thirdReadPayload;
+
+    await builderController.run(
+      initialMessages: const [
+        {'role': 'user', 'content': 'inspect and build'},
+      ],
+      requestModel: (messages, {required round}) async {
+        if (round == 1) {
+          return const ProviderToolCallResponse(
+            content: '',
+            toolCalls: [
+              ProviderToolCall(
+                id: 'ro_1',
+                name: 'list_files',
+                arguments: {'path': '.', 'recursive': false, 'max_entries': 20},
+              ),
+              ProviderToolCall(
+                id: 'ro_2',
+                name: 'find_files',
+                arguments: {
+                  'pattern': '*.html',
+                  'path': '.',
+                  'max_results': 20,
+                },
+              ),
+              ProviderToolCall(
+                id: 'ro_3',
+                name: 'read_file',
+                arguments: {'path': 'index.html', 'max_bytes': 4096},
+              ),
+            ],
+          );
+        }
+        final msg = messages.lastWhere((m) => m['tool_call_id'] == 'ro_3');
+        thirdReadPayload =
+            jsonDecode(msg['content'].toString()) as Map<String, dynamic>;
+        return const ProviderToolCallResponse(
+          content: 'Done.',
+          toolCalls: [],
+        );
+      },
+    );
+
+    expect(thirdReadPayload, isNotNull);
+    expect(
+      thirdReadPayload!['observationHint'],
+      allOf(contains('3 consecutive read-only'), contains('render_motion')),
+    );
+
+    // Reviewer preset (supportsWrite == false) should NOT receive write paralysis hint.
+    final reviewerController = AgentLoopController(
+      adapter: adapter,
+      actionRunner: runner,
+      preset: AgentPreset.reviewer,
+    );
+    Map<String, dynamic>? reviewerThirdPayload;
+    await reviewerController.run(
+      initialMessages: const [
+        {'role': 'user', 'content': 'review only'},
+      ],
+      requestModel: (messages, {required round}) async {
+        if (round == 1) {
+          return const ProviderToolCallResponse(
+            content: '',
+            toolCalls: [
+              ProviderToolCall(
+                id: 'rev_1',
+                name: 'list_files',
+                arguments: {'path': '.', 'recursive': false, 'max_entries': 20},
+              ),
+              ProviderToolCall(
+                id: 'rev_2',
+                name: 'find_files',
+                arguments: {
+                  'pattern': '*.html',
+                  'path': '.',
+                  'max_results': 20,
+                },
+              ),
+              ProviderToolCall(
+                id: 'rev_3',
+                name: 'read_file',
+                arguments: {'path': 'index.html', 'max_bytes': 4096},
+              ),
+            ],
+          );
+        }
+        final msg = messages.lastWhere((m) => m['tool_call_id'] == 'rev_3');
+        reviewerThirdPayload =
+            jsonDecode(msg['content'].toString()) as Map<String, dynamic>;
+        return const ProviderToolCallResponse(content: 'Reviewed.', toolCalls: []);
+      },
+    );
+    expect(reviewerThirdPayload!['observationHint'], isNull);
+  });
+
+  test(
+      'submission reserve window attaches warning on penultimate round when maxRounds >= 3',
+      () async {
+    await File('${workspace.path}/index.html')
+        .writeAsString('<!doctype html><html><body>Hi</body></html>');
+    final runner = ActionRunner(
+      workspaceRootPath: workspace.path,
+      evidenceStore: store,
+    );
+    final controller = AgentLoopController(
+      adapter: adapter,
+      actionRunner: runner,
+      preset: AgentPreset.builder,
+      maxRounds: 4,
+      readonlyStreakThreshold: 10,
+    );
+    String? round2Hint;
+    String? round3Hint;
+
+    await controller.run(
+      initialMessages: const [
+        {'role': 'user', 'content': 'work across rounds'},
+      ],
+      requestModel: (messages, {required round}) async {
+        if (round == 1) {
+          return const ProviderToolCallResponse(
+            content: '',
+            toolCalls: [
+              ProviderToolCall(
+                id: 'r1_list',
+                name: 'list_files',
+                arguments: {'path': '.', 'recursive': false, 'max_entries': 20},
+              ),
+            ],
+          );
+        }
+        if (round == 2) {
+          return const ProviderToolCallResponse(
+            content: '',
+            toolCalls: [
+              ProviderToolCall(
+                id: 'r2_read',
+                name: 'read_file',
+                arguments: {'path': 'index.html', 'max_bytes': 4096},
+              ),
+            ],
+          );
+        }
+        if (round == 3) {
+          final r2Msg =
+              messages.lastWhere((m) => m['tool_call_id'] == 'r2_read');
+          round2Hint = (jsonDecode(r2Msg['content'].toString())
+              as Map<String, dynamic>)['observationHint'] as String?;
+          return const ProviderToolCallResponse(
+            content: '',
+            toolCalls: [
+              ProviderToolCall(
+                id: 'r3_write',
+                name: 'write_file',
+                arguments: {
+                  'path': 'index.html',
+                  'content': '<!doctype html><html><body>Updated</body></html>',
+                  'overwrite': true,
+                },
+              ),
+            ],
+          );
+        }
+        final r3Msg =
+            messages.lastWhere((m) => m['tool_call_id'] == 'r3_write');
+        round3Hint = (jsonDecode(r3Msg['content'].toString())
+            as Map<String, dynamic>)['observationHint'] as String?;
+        return const ProviderToolCallResponse(
+          content: '',
+          toolCalls: [
+            ProviderToolCall(
+              id: 'r4_report',
+              name: 'report_result',
+              arguments: {
+                'status': 'success',
+                'summary': 'Reported on reserved final round.',
+                'detail': 'Done.',
+              },
+            ),
+          ],
+        );
+      },
+    );
+
+    expect(round2Hint, isNull);
+    expect(round3Hint, isNotNull);
+    expect(round3Hint, contains('Submission reserve notice'));
+    expect(round3Hint, contains('round 3 of 4'));
+    expect(round3Hint, contains('report_result'));
+  });
+
+  test(
+      'truncated repetitive tool call arguments are compacted in history and surfaced via observationHint',
+      () async {
+    final runner = ActionRunner(
+      workspaceRootPath: workspace.path,
+      evidenceStore: store,
+    );
+    final controller = AgentLoopController(
+      adapter: adapter,
+      actionRunner: runner,
+      preset: AgentPreset.builder,
+      maxRounds: 3,
+    );
+    List<Map<String, dynamic>>? round2Messages;
+
+    await controller.run(
+      initialMessages: const [
+        {'role': 'user', 'content': 'write motion page'},
+      ],
+      requestModel: (messages, {required round}) async {
+        if (round == 1) {
+          return adapter.parseChatCompletion({
+            'choices': [
+              {
+                'finish_reason': 'length',
+                'message': {
+                  'role': 'assistant',
+                  'content': '',
+                  'tool_calls': [
+                    {
+                      'id': 'call_degenerate_write',
+                      'type': 'function',
+                      'function': {
+                        'name': 'write_file',
+                        'arguments':
+                            '{"path":"index.html","content":"<div>loop</div>${'Z' * 64}',
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+        }
+        round2Messages = messages;
+        return const ProviderToolCallResponse(
+          content: 'Recovered after truncated argument compaction.',
+          toolCalls: [],
+        );
+      },
+    );
+
+    expect(round2Messages, isNotNull);
+    final assistantMsg =
+        round2Messages!.firstWhere((m) => m['role'] == 'assistant');
+    final recordedArgs =
+        ((assistantMsg['tool_calls'] as List).single as Map)['function']
+            ['arguments'] as String;
+    expect(recordedArgs, isNot(contains('Z' * 32)));
+    expect(jsonDecode(recordedArgs), isA<Map<String, dynamic>>());
+
+    final toolMsg = round2Messages!
+        .lastWhere((m) => m['tool_call_id'] == 'call_degenerate_write');
+    final toolPayload =
+        jsonDecode(toolMsg['content'].toString()) as Map<String, dynamic>;
+    expect(toolPayload['observationHint'], contains('apply_patch'));
+  });
+
+  test(
+      'render_motion falls back to htmlRenderProvider PNG and classifies contentError with defects',
+      () async {
+    await File('${workspace.path}/index.html').writeAsString(
+      '<!doctype html><html><head><title>Snap</title></head><body>OK</body></html>',
+    );
+    final fakePng = File('${workspace.path}/_fake_snap.png');
+    await fakePng.writeAsBytes(const [137, 80, 78, 71, 13, 10, 26, 10]);
+
+    final pngRunner = ActionRunner(
+      workspaceRootPath: workspace.path,
+      evidenceStore: store,
+      htmlRenderProvider: _FakeMotionRenderProvider((request) async {
+        expect(request.format, HtmlRenderFormat.png);
+        expect(request.contentDigest, isNotEmpty);
+        return HtmlRenderArtifact(
+          path: fakePng.path,
+          format: HtmlRenderFormat.png,
+          mimeType: 'image/png',
+          bytes: 8,
+          sha256: 'fake-png-sha',
+          width: request.viewportWidth,
+          height: request.viewportHeight,
+          backend: 'platform_webview',
+        );
+      }),
+    );
+
+    final pngResult = await pngRunner.run(ActionSchema(
+      actionName: MobileCodeAction.renderMotion,
+      requestId: 'ev-png-fallback',
+      params: const {'path': 'index.html', 'format': 'mp4'},
+    ));
+    expect(pngResult.success, isTrue);
+    expect(pngResult.evidence.metadata['format'], 'png');
+    expect(pngResult.evidence.metadata['bitmapCaptured'], isTrue);
+    expect(pngResult.evidence.metadata['verifiedCurrentRender'], isTrue);
+
+    final defectRunner = ActionRunner(
+      workspaceRootPath: workspace.path,
+      evidenceStore: store,
+      videoRenderProvider: _FakeMotionRenderProvider((request) async {
+        throw HtmlRenderException(
+          'V4 media verifier rejected frozen frames',
+          errorKind: HtmlRenderErrorKind.contentError,
+          statusCode: 422,
+          contentDigest: request.contentDigest,
+          defects: const [
+            HtmlRenderDefect(
+              code: 'frozen_motion',
+              summary: 'Frames 30..90 had zero motion delta',
+              timeRangeSec: [1.0, 3.0],
+            ),
+          ],
+        );
+      }),
+    );
+
+    final defectResult = await defectRunner.run(ActionSchema(
+      actionName: MobileCodeAction.renderMotion,
+      requestId: 'ev-content-defect',
+      params: const {'path': 'index.html', 'format': 'mp4'},
+    ));
+    expect(defectResult.success, isFalse);
+    expect(defectResult.evidence.failureKind, ActionFailureKind.processFailed);
+    expect(defectResult.evidence.metadata['errorKind'], 'content_error');
+    expect(defectResult.evidence.metadata['verifiedCurrentRender'], isFalse);
+    expect(defectResult.evidence.metadata['defects'], isA<List<dynamic>>());
+    expect(
+      ((defectResult.evidence.metadata['defects'] as List).single as Map)['code'],
+      'frozen_motion',
+    );
+  });
+
+  test('agent loop externalizes older trace images while keeping recent ones',
+      () async {
+    const b64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
+    final runner = ActionRunner(
+      workspaceRootPath: workspace.path,
+      evidenceStore: store,
+    );
+    final controller = AgentLoopController(
+      adapter: adapter,
+      actionRunner: runner,
+      preset: AgentPreset.reviewer,
+      keepRecentTraceImages: 1,
+      maxRounds: 4,
+    );
+    List<Map<String, dynamic>>? round3Messages;
+
+    await controller.run(
+      initialMessages: [
+        {'role': 'user', 'content': 'inspect renders'},
+        {
+          'role': 'tool',
+          'tool_call_id': 'old_snap_1',
+          'content': jsonEncode({
+            'success': true,
+            'artifactPath': 'renders/old.png',
+            'preview': b64,
+          }),
+        },
+        {
+          'role': 'tool',
+          'tool_call_id': 'recent_snap_2',
+          'content': jsonEncode({
+            'success': true,
+            'artifactPath': 'renders/recent.png',
+            'preview': b64,
+          }),
+        },
+      ],
+      requestModel: (messages, {required round}) async {
+        round3Messages = messages;
+        return const ProviderToolCallResponse(
+          content: 'Inspected projected trace.',
+          toolCalls: [],
+        );
+      },
+    );
+
+    expect(round3Messages, isNotNull);
+    expect(
+      round3Messages![1]['content'].toString(),
+      contains('[externalized_image: renders/old.png]'),
+    );
+    expect(round3Messages![1]['content'].toString(), isNot(contains('base64,')));
+    expect(round3Messages![2]['content'].toString(), contains(b64));
+  });
+}
+
+class _FakeMotionRenderProvider implements HtmlRenderProvider {
+  _FakeMotionRenderProvider(this._handler);
+
+  final Future<HtmlRenderArtifact> Function(HtmlRenderRequest request) _handler;
+
+  @override
+  Future<HtmlRenderArtifact> render(HtmlRenderRequest request) =>
+      _handler(request);
 }

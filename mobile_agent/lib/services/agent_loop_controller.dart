@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import '../core/evidence/action_runner.dart';
 import '../core/evidence/evidence_model.dart';
+import 'harness_efficiency.dart';
 import 'harness_permission_service.dart';
 import 'tool_call_adapter.dart';
 
@@ -78,6 +79,9 @@ class AgentLoopResult {
     required this.rounds,
     required this.toolCallCount,
     this.generatedPath,
+    this.verifiedRenderDigest,
+    this.renderStale = false,
+    this.staleRenderWarning,
   });
 
   final String answer;
@@ -85,6 +89,9 @@ class AgentLoopResult {
   final int rounds;
   final int toolCallCount;
   final String? generatedPath;
+  final String? verifiedRenderDigest;
+  final bool renderStale;
+  final String? staleRenderWarning;
 }
 
 typedef AgentLoopProviderCall = Future<ProviderToolCallResponse> Function(
@@ -181,6 +188,7 @@ extension AgentPresetConfig on AgentPreset {
             'apply_patch',
             'preview_html',
             'preview_snapshot',
+            'render_motion',
             'termux_task_start',
             'cli_hub_task',
             'report_result',
@@ -208,6 +216,7 @@ extension AgentPresetConfig on AgentPreset {
             'validate_markdown',
             'apply_patch',
             'preview_html',
+            'render_motion',
             'termux_task_start',
             'cli_hub_task',
             'report_result',
@@ -239,6 +248,7 @@ extension AgentPresetConfig on AgentPreset {
             'apply_patch',
             'preview_html',
             'preview_snapshot',
+            'render_motion',
             'termux_task_start',
             'cli_hub_task',
             'report_result',
@@ -267,6 +277,7 @@ extension AgentPresetConfig on AgentPreset {
             'apply_patch',
             'preview_html',
             'preview_snapshot',
+            'render_motion',
             'termux_task_start',
             'cli_hub_task',
             'report_result',
@@ -327,6 +338,9 @@ class AgentLoopController {
     List<String>? allowedToolNames,
     this.permissionMode = HarnessPermissionMode.approveSafeTypedTasks,
     this.maxRounds = 6,
+    this.readonlyStreakThreshold = 3,
+    this.completionWarningRemainingRounds = 1,
+    this.keepRecentTraceImages = 2,
   }) : _allowedToolNames = allowedToolNames;
 
   final OpenAiCompatibleToolCallAdapter adapter;
@@ -335,6 +349,9 @@ class AgentLoopController {
   final List<String>? _allowedToolNames;
   final HarnessPermissionMode permissionMode;
   final int maxRounds;
+  final int readonlyStreakThreshold;
+  final int completionWarningRemainingRounds;
+  final int keepRecentTraceImages;
 
   List<String> get allowedToolNames {
     final base = _allowedToolNames ?? preset.allowedToolNames;
@@ -378,6 +395,11 @@ class AgentLoopController {
     var usedNativeToolCalls = false;
     var toolCallCount = 0;
     var writeNeedsVerification = false;
+    var readonlyStreak = 0;
+    var hadRenderMotion = false;
+    String? lastVerifiedRenderDigest;
+    var renderStale = false;
+    String? staleRenderWarning;
     final blockedCounts = <String, int>{};
     final subAgentLite = _SubAgentLiteManager(actionRunner: actionRunner);
 
@@ -397,8 +419,12 @@ class AgentLoopController {
         roleName: _roleForModelRequest(round),
       ));
 
+      final projectedMessages = externalizeOldTraceImages(
+        messages,
+        keepRecentToolMessages: keepRecentTraceImages,
+      );
       final parsed = await requestModel(
-          List<Map<String, dynamic>>.unmodifiable(messages),
+          List<Map<String, dynamic>>.unmodifiable(projectedMessages),
           round: round);
       _throwIfCancelled(isCancelled);
 
@@ -411,6 +437,13 @@ class AgentLoopController {
               : 'Provider returned final answer.',
           round: round,
           roleName: 'Reviewer',
+          evidenceMetadata: {
+            if (lastVerifiedRenderDigest != null)
+              'verifiedRenderDigest': lastVerifiedRenderDigest,
+            'renderStale': renderStale,
+            if (staleRenderWarning != null)
+              'staleRenderWarning': staleRenderWarning,
+          },
           success: true,
         ));
         return AgentLoopResult(
@@ -426,6 +459,9 @@ class AgentLoopController {
           rounds: round,
           toolCallCount: toolCallCount,
           generatedPath: generatedPath,
+          verifiedRenderDigest: lastVerifiedRenderDigest,
+          renderStale: renderStale,
+          staleRenderWarning: staleRenderWarning,
         );
       }
 
@@ -433,7 +469,9 @@ class AgentLoopController {
       toolCallCount += parsed.toolCalls.length;
       messages.add(adapter.assistantToolCallMessage(parsed));
 
-      for (final call in parsed.toolCalls) {
+      for (var callIndex = 0; callIndex < parsed.toolCalls.length; callIndex++) {
+        final call = parsed.toolCalls[callIndex];
+        final isLastCallInRound = callIndex == parsed.toolCalls.length - 1;
         _throwIfCancelled(isCancelled);
         final roleName = _roleForTool(call.name);
         onEvent?.call(AgentLoopEvent(
@@ -448,12 +486,24 @@ class AgentLoopController {
           messages.add(adapter.buildReportResultToolMessage(call));
           final report = adapter.reportResultText(call);
           observations.add('report_result: accepted');
+          if (hadRenderMotion && renderStale) {
+            staleRenderWarning =
+                'Stale render warning: workspace files changed after the last verified render_motion artifact; previous render output does not verify newer edits.';
+            observations.add('staleRenderWarning: $staleRenderWarning');
+          }
           onEvent?.call(AgentLoopEvent(
             type: AgentLoopEventType.completed,
             message: report.isEmpty ? 'Final report accepted.' : report,
             round: round,
             toolName: call.name,
             roleName: 'Reviewer',
+            evidenceMetadata: {
+              if (lastVerifiedRenderDigest != null)
+                'verifiedRenderDigest': lastVerifiedRenderDigest,
+              'renderStale': renderStale,
+              if (staleRenderWarning != null)
+                'staleRenderWarning': staleRenderWarning,
+            },
             success: true,
           ));
           return AgentLoopResult(
@@ -469,6 +519,9 @@ class AgentLoopController {
             rounds: round,
             toolCallCount: toolCallCount,
             generatedPath: generatedPath,
+            verifiedRenderDigest: lastVerifiedRenderDigest,
+            renderStale: renderStale,
+            staleRenderWarning: staleRenderWarning,
           );
         }
 
@@ -497,10 +550,90 @@ class AgentLoopController {
                 blockedCount: blockedCount,
               )
             : null;
+
+        // Update write verification, render digest/staleness, and readonly streak.
+        if (_isMutationTool(call.name) && result.success) {
+          writeNeedsVerification = true;
+          renderStale = true;
+          lastVerifiedRenderDigest = null;
+          readonlyStreak = 0;
+        } else if (call.name == 'render_motion') {
+          readonlyStreak = 0;
+          if (result.success) {
+            writeNeedsVerification = false;
+            hadRenderMotion = true;
+            final digest = evidence.metadata['contentDigest']?.toString();
+            if (digest != null &&
+                digest.isNotEmpty &&
+                evidence.metadata['verifiedCurrentRender'] == true) {
+              lastVerifiedRenderDigest = digest;
+              renderStale = false;
+            }
+          }
+        } else {
+          if (call.name == 'read_file' ||
+              call.name == 'grep_files' ||
+              call.name == 'find_files' ||
+              call.name == 'list_files' ||
+              call.name == 'project_summary' ||
+              call.name == 'detect_project_type' ||
+              call.name == 'change_history' ||
+              call.name == 'virtual_status' ||
+              call.name == 'preview_html' ||
+              call.name == 'preview_snapshot' ||
+              call.name == 'save_snapshot' ||
+              call.name == 'virtual_diff' ||
+              call.name == 'validate_html' ||
+              call.name == 'validate_json' ||
+              call.name == 'validate_markdown' ||
+              call.name == 'termux_task_start' ||
+              call.name == 'cli_hub_task' ||
+              _larkReadOnlyTools.contains(call.name)) {
+            writeNeedsVerification = false;
+          }
+          if (preset.supportsWrite && _isReadOnlyTool(call.name)) {
+            readonlyStreak++;
+          } else if (_isMutationTool(call.name)) {
+            readonlyStreak = 0;
+          }
+        }
+
+        // Compose observation hints: blocked recovery + truncation + infra + readonly streak + submission reserve.
+        final hints = <String>[
+          if (blockedObservation != null) blockedObservation,
+          if (call.truncationHint != null &&
+              call.truncationHint!.trim().isNotEmpty)
+            call.truncationHint!.trim(),
+          if (!result.success &&
+              call.name == 'render_motion' &&
+              evidence.metadata['errorKind'] == 'infrastructure_error')
+            'Render infrastructure is unavailable (status=unknown). Do not treat this as an HTML code defect; check the render worker or report the infrastructure blocker.',
+          if (preset.supportsWrite &&
+              readonlyStreakThreshold > 0 &&
+              readonlyStreak >= readonlyStreakThreshold &&
+              _isReadOnlyTool(call.name))
+            buildReadonlyStreakHint(
+              readonlyStreak,
+              renderMotionAvailable:
+                  allowedToolNames.contains('render_motion'),
+            ),
+          if (isLastCallInRound &&
+              maxRounds >= 3 &&
+              completionWarningRemainingRounds > 0 &&
+              (maxRounds - round) <= completionWarningRemainingRounds &&
+              round < maxRounds)
+            buildSubmissionReserveHint(
+              round: round,
+              maxRounds: maxRounds,
+              renderStale: renderStale,
+            ),
+        ];
+        final combinedHint = hints.isEmpty ? null : hints.join('\n');
+
         messages.add(adapter.buildToolResultMessage(
           call,
           result,
-          observationHint: blockedObservation,
+          observationHint: combinedHint,
         ));
         final status = _statusForResult(result);
         observations
@@ -510,6 +643,7 @@ class AgentLoopController {
         if (result.path != null &&
             result.path!.trim().isNotEmpty &&
             call.name != 'preview_snapshot' &&
+            call.name != 'render_motion' &&
             call.name != 'change_history' &&
             call.name != 'virtual_status' &&
             call.name != 'detect_project_type' &&
@@ -518,28 +652,6 @@ class AgentLoopController {
             call.name != 'termux_task_start' &&
             call.name != 'cli_hub_task') {
           generatedPath = result.path;
-        }
-        if (_isMutationTool(call.name) && result.success) {
-          writeNeedsVerification = true;
-        } else if (call.name == 'read_file' ||
-            call.name == 'grep_files' ||
-            call.name == 'find_files' ||
-            call.name == 'list_files' ||
-            call.name == 'project_summary' ||
-            call.name == 'detect_project_type' ||
-            call.name == 'change_history' ||
-            call.name == 'virtual_status' ||
-            call.name == 'preview_html' ||
-            call.name == 'preview_snapshot' ||
-            call.name == 'save_snapshot' ||
-            call.name == 'virtual_diff' ||
-            call.name == 'validate_html' ||
-            call.name == 'validate_json' ||
-            call.name == 'validate_markdown' ||
-            call.name == 'termux_task_start' ||
-            call.name == 'cli_hub_task' ||
-            _larkReadOnlyTools.contains(call.name)) {
-          writeNeedsVerification = false;
         }
 
         onEvent?.call(AgentLoopEvent(
@@ -561,6 +673,13 @@ class AgentLoopController {
       type: AgentLoopEventType.completed,
       message: 'Stopped at the $maxRounds-round safety limit.',
       roleName: 'Reviewer',
+      evidenceMetadata: {
+        if (lastVerifiedRenderDigest != null)
+          'verifiedRenderDigest': lastVerifiedRenderDigest,
+        'renderStale': renderStale,
+        if (staleRenderWarning != null)
+          'staleRenderWarning': staleRenderWarning,
+      },
       success: true,
     ));
     return AgentLoopResult(
@@ -576,6 +695,9 @@ class AgentLoopController {
       rounds: maxRounds,
       toolCallCount: toolCallCount,
       generatedPath: generatedPath,
+      verifiedRenderDigest: lastVerifiedRenderDigest,
+      renderStale: renderStale,
+      staleRenderWarning: staleRenderWarning,
     );
   }
 
@@ -620,9 +742,9 @@ class AgentLoopController {
     if (_isMutationTool(call.name) && writeNeedsVerification) {
       return _blockedProviderToolResult(
         call,
-        'A workspace file or external Lark target was already changed successfully. Use read_file, grep_files, virtual_status, validate_html, validate_json, validate_markdown, preview_html, preview_snapshot, lark_readiness, lark_wiki_list_spaces, lark_drive_upload_preview, termux_task_start, cli_hub_task, or report_result before another mutation.',
+        'A workspace file or external Lark target was already changed successfully. Use read_file, grep_files, virtual_status, validate_html, validate_json, validate_markdown, preview_html, preview_snapshot, render_motion, lark_readiness, lark_wiki_list_spaces, lark_drive_upload_preview, termux_task_start, cli_hub_task, or report_result before another mutation.',
         const [
-          'Read, grep, validate, preview, inspect virtual status, or run a read-only Lark check before another mutating tool call.'
+          'Read, grep, validate, preview, render_motion, inspect virtual status, or run a read-only Lark check before another mutating tool call.'
         ],
       );
     }
@@ -825,6 +947,29 @@ bool _isMutationTool(String toolName) {
       toolName == 'delete_file' ||
       toolName == 'restore_snapshot' ||
       _larkWriteTools.contains(toolName);
+}
+
+bool _isReadOnlyTool(String toolName) {
+  return toolName == 'list_files' ||
+      toolName == 'find_files' ||
+      toolName == 'grep_files' ||
+      toolName == 'read_file' ||
+      toolName == 'project_summary' ||
+      toolName == 'detect_project_type' ||
+      toolName == 'change_history' ||
+      toolName == 'virtual_status' ||
+      toolName == 'save_snapshot' ||
+      toolName == 'virtual_diff' ||
+      toolName == 'validate_html' ||
+      toolName == 'validate_json' ||
+      toolName == 'validate_markdown' ||
+      toolName == 'preview_html' ||
+      toolName == 'preview_snapshot' ||
+      toolName == 'web_search' ||
+      toolName == 'fetch_url' ||
+      toolName == 'phone_use_observe' ||
+      _isSubAgentTool(toolName) ||
+      _larkReadOnlyTools.contains(toolName);
 }
 
 bool _isSubAgentTool(String toolName) {
@@ -1377,6 +1522,7 @@ String _roleForTool(String toolName) {
       toolName == 'validate_markdown' ||
       toolName == 'preview_html' ||
       toolName == 'preview_snapshot' ||
+      toolName == 'render_motion' ||
       toolName == 'lark_drive_upload_preview' ||
       toolName == 'report_result') {
     return 'Reviewer';
@@ -1413,6 +1559,7 @@ String _observationRoleForTool(String toolName) {
       toolName == 'validate_markdown' ||
       toolName == 'preview_html' ||
       toolName == 'preview_snapshot' ||
+      toolName == 'render_motion' ||
       toolName == 'lark_drive_upload_preview' ||
       toolName == 'report_result') {
     return 'Reviewer';

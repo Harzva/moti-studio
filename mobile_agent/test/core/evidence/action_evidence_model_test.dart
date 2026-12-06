@@ -4,8 +4,8 @@ import 'package:mobile_agent/core/evidence/action_evidence_store.dart';
 
 void main() {
   group('MobileCodeAction enum', () {
-    test('contains all 47 canonical action names', () {
-      expect(MobileCodeAction.values.length, 47);
+    test('contains all 48 canonical action names', () {
+      expect(MobileCodeAction.values.length, 48);
       expect(
           MobileCodeAction.values.map((e) => e.name),
           containsAll([
@@ -40,6 +40,7 @@ void main() {
             'webSearch',
             'fetchUrl',
             'previewSnapshot',
+            'renderMotion',
             'larkApi',
             'publishPages',
             'runCommand',

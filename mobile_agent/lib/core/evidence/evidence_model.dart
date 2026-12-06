@@ -229,6 +229,7 @@ enum MobileCodeAction {
   webSearch,
   fetchUrl,
   previewSnapshot,
+  renderMotion,
   larkApi,
   publishPages,
   runCommand,
@@ -425,6 +426,7 @@ class ActionEvidence {
     List<String> urls = const [],
     List<String> logs = const [],
     int? exitCode,
+    Map<String, dynamic>? metadata,
   }) {
     return ActionEvidence(
       evidenceId: evidenceId ?? generateEvidenceId(),
@@ -437,6 +439,7 @@ class ActionEvidence {
       urls: urls,
       logs: logs,
       exitCode: exitCode,
+      metadata: metadata,
     );
   }
 
@@ -450,6 +453,7 @@ class ActionEvidence {
     List<String> recoveryActions = const [],
     List<String> logs = const [],
     int? exitCode,
+    Map<String, dynamic>? metadata,
   }) {
     return ActionEvidence(
       evidenceId: evidenceId ?? generateEvidenceId(),
@@ -462,6 +466,7 @@ class ActionEvidence {
       recoveryActions: recoveryActions,
       logs: logs,
       exitCode: exitCode,
+      metadata: metadata,
     );
   }
 
@@ -566,5 +571,6 @@ class ActionFailureKind {
   static const String authFailed = 'authFailed';
   static const String processFailed = 'processFailed';
   static const String runtimeLost = 'runtimeLost';
+  static const String networkUnavailable = 'networkUnavailable';
   static const String unknown = 'unknown';
 }
