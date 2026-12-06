@@ -1,0 +1,499 @@
+{
+  "schema": "moti.awesome-motion-manifest/1",
+  "generatedAt": "2026-12-06T04:30:00Z",
+  "catalogSyncedAt": "2026-12-06T04:22:20Z",
+  "description": "Compact offline Awesome Motion & SFX Market manifest for Moti mobile.",
+  "licensePolicy": {
+    "commercialDefault": true,
+    "allowedCommercialLicenses": ["CC0-1.0", "MIT", "Apache-2.0", "BSD-3-Clause"],
+    "excludedFromCommercialDefault": ["AGPL-3.0", "CC-BY-NC-4.0", "UNLICENSED-REF"],
+    "creditsSource": "/Volumes/SanDisk/Builds/html-motion-library/CREDITS.md"
+  },
+  "totals": {
+    "officialStarters": 3,
+    "trackedGithubRepos": 20,
+    "htmlMotionRepos": 15,
+    "htmlMotionAssets": 1274,
+    "htmlMotionCommercialSafe": 1238,
+    "htmlMotionReferenceOnly": 36,
+    "sfxRepos": 11,
+    "sfxAssets": 1993,
+    "sfxCommercialSafe": 1882,
+    "sfxReferenceOnly": 111
+  },
+  "sync": {
+    "launchdLabel": "com.wemediabot.html-library-sync",
+    "plistPath": "~/Library/LaunchAgents/com.wemediabot.html-library-sync.plist",
+    "scriptPath": "/Volumes/SanDisk/Builds/html-motion-library/scripts/sync-library.mjs",
+    "libraryRoot": "/Volumes/SanDisk/Builds/html-motion-library",
+    "schedule": "09:00 & 21:00 daily (launchd)",
+    "calendarHours": [9, 21],
+    "stateSchema": "wemediabot.library-sync/1",
+    "stateFile": "sync-state.json",
+    "historyFile": "sync-history.jsonl"
+  },
+  "endpoints": {
+    "weMediaBotBaseUrl": "http://127.0.0.1:3847",
+    "htmlTemplates": {
+      "path": "/api/studio/html-templates",
+      "method": "GET",
+      "queryParams": ["q", "repo", "category", "engine", "commercialOnly", "limit", "offset"],
+      "catalogSchema": "wemediabot.html-motion-catalog/1"
+    },
+    "sfxLibrary": {
+      "path": "/api/studio/sfx-library",
+      "method": "GET",
+      "queryParams": ["q", "repo", "category", "pack", "format", "commercialOnly", "limit", "offset"],
+      "catalogSchema": "wemediabot.sfx-catalog/1"
+    },
+    "renderWorker": {
+      "baseUrl": "http://127.0.0.1:8790",
+      "healthPath": "/v1/health",
+      "renderPath": "/v1/render/html",
+      "protocolVersion": "moti.html-render.v1",
+      "sfxMixSupport": {
+        "maxEvents": 40,
+        "autoSfx": true,
+        "outputAudio": "48kHz stereo AAC (-16 LUFS target, true-peak limited, single track)",
+        "builtInAliases": [
+          "click",
+          "click-soft",
+          "pop",
+          "whoosh",
+          "whoosh-short",
+          "ping",
+          "sparkle",
+          "typing",
+          "impact"
+        ]
+      }
+    }
+  },
+  "officialStarters": [
+    {
+      "id": "launch_16x9",
+      "mcpId": "starter_launch_16x9",
+      "title": "Product launch",
+      "description": "Kinetic headline, animated ring accent and progress bar.",
+      "aspectRatio": "16:9",
+      "width": 1920,
+      "height": 1080,
+      "durationSeconds": 6,
+      "fps": 30,
+      "supportsWebCodecsDraft": false,
+      "engineContract": "hyperframes",
+      "offlineBundled": true,
+      "commercialSafe": true,
+      "assetPath": "assets/moti_templates/starters/starter_launch_16x9.html"
+    },
+    {
+      "id": "vertical_9x16",
+      "mcpId": "starter_vertical_9x16",
+      "title": "Vertical promo card",
+      "description": "Story-style progress, rising card and call to action.",
+      "aspectRatio": "9:16",
+      "width": 1080,
+      "height": 1920,
+      "durationSeconds": 6,
+      "fps": 30,
+      "supportsWebCodecsDraft": false,
+      "engineContract": "hyperframes",
+      "offlineBundled": true,
+      "commercialSafe": true,
+      "assetPath": "assets/moti_templates/starters/starter_vertical_9x16.html"
+    },
+    {
+      "id": "canvas_draft",
+      "mcpId": "starter_canvas_draft",
+      "title": "Canvas waves",
+      "description": "Pure canvas waves and type; exports a 720p draft on device.",
+      "aspectRatio": "16:9",
+      "width": 1280,
+      "height": 720,
+      "durationSeconds": 4,
+      "fps": 30,
+      "supportsWebCodecsDraft": true,
+      "engineContract": "hyperframes",
+      "offlineBundled": true,
+      "commercialSafe": true,
+      "assetPath": "assets/moti_templates/starters/starter_canvas_draft.html"
+    }
+  ],
+  "htmlMotionSummary": {
+    "byCategory": {
+      "block": 219,
+      "component": 502,
+      "full-template": 63,
+      "card": 408,
+      "style-demo": 32,
+      "gallery": 14,
+      "3d-webgl": 10,
+      "preset": 26
+    },
+    "byEngine": {
+      "hyperframes": 1182,
+      "threejs-canvas": 52,
+      "standalone-html": 39,
+      "p5-canvas": 1
+    },
+    "byLicense": {
+      "Apache-2.0": 782,
+      "MIT": 446,
+      "BSD-3-Clause": 10,
+      "UNLICENSED-REF": 36
+    }
+  },
+  "htmlMotionRepos": [
+    {
+      "id": "heygen-com__hyperframes",
+      "name": "heygen-com/hyperframes",
+      "url": "https://github.com/heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "commercialSafe": true,
+      "assetCount": 721,
+      "categories": ["block", "component", "full-template"],
+      "engineContract": ["hyperframes", "threejs-canvas"],
+      "commit": "65184df750a6"
+    },
+    {
+      "id": "nateherkai__herk-edit-kit",
+      "name": "nateherkai/herk-edit-kit",
+      "url": "https://github.com/nateherkai/herk-edit-kit",
+      "license": "MIT",
+      "commercialSafe": true,
+      "assetCount": 409,
+      "categories": ["card", "full-template"],
+      "engineContract": ["hyperframes"],
+      "commit": "10511e5af86f"
+    },
+    {
+      "id": "nexu-io__html-video",
+      "name": "nexu-io/html-video",
+      "url": "https://github.com/nexu-io/html-video",
+      "license": "Apache-2.0",
+      "commercialSafe": true,
+      "assetCount": 47,
+      "categories": ["component", "full-template"],
+      "engineContract": ["hyperframes"],
+      "commit": "ae9a8cd3a7ec"
+    },
+    {
+      "id": "Vincentwei1021__mg-styles-15",
+      "name": "Vincentwei1021/mg-styles-15",
+      "url": "https://github.com/Vincentwei1021/mg-styles-15",
+      "license": "MIT",
+      "commercialSafe": true,
+      "assetCount": 15,
+      "categories": ["style-demo"],
+      "engineContract": ["standalone-html", "threejs-canvas"],
+      "commit": "3d7fcf76ecfb"
+    },
+    {
+      "id": "lovisdotio__motion2code",
+      "name": "lovisdotio/motion2code",
+      "url": "https://github.com/lovisdotio/motion2code",
+      "license": "MIT",
+      "commercialSafe": true,
+      "assetCount": 12,
+      "categories": ["full-template", "gallery"],
+      "engineContract": ["standalone-html"],
+      "commit": "0f0032889976"
+    },
+    {
+      "id": "artemnovitckii__claude-animation-skills",
+      "name": "artemnovitckii/claude-animation-skills",
+      "url": "https://github.com/artemnovitckii/claude-animation-skills",
+      "license": "MIT",
+      "commercialSafe": true,
+      "assetCount": 10,
+      "categories": ["full-template"],
+      "engineContract": ["hyperframes", "standalone-html", "threejs-canvas"],
+      "commit": "86f70106c9ae"
+    },
+    {
+      "id": "S1mpleSonny__neon-vibe-motion",
+      "name": "S1mpleSonny/neon-vibe-motion",
+      "url": "https://github.com/S1mpleSonny/neon-vibe-motion",
+      "license": "BSD-3-Clause",
+      "commercialSafe": true,
+      "assetCount": 10,
+      "categories": ["style-demo"],
+      "engineContract": ["standalone-html", "threejs-canvas"],
+      "commit": "db1b83258073"
+    },
+    {
+      "id": "Vincentwei1021__video-shotcraft",
+      "name": "Vincentwei1021/video-shotcraft",
+      "url": "https://github.com/Vincentwei1021/video-shotcraft",
+      "license": "Apache-2.0",
+      "commercialSafe": true,
+      "assetCount": 6,
+      "categories": ["component", "full-template", "gallery"],
+      "engineContract": ["hyperframes"],
+      "commit": "4f563b92a0fa"
+    },
+    {
+      "id": "Tejashmakwana__motionmaxxing",
+      "name": "Tejashmakwana/motionmaxxing",
+      "url": "https://github.com/Tejashmakwana/motionmaxxing",
+      "license": "Apache-2.0",
+      "commercialSafe": true,
+      "assetCount": 5,
+      "categories": ["full-template", "style-demo"],
+      "engineContract": ["hyperframes", "standalone-html"],
+      "commit": "8c8ec0f2a6f6"
+    },
+    {
+      "id": "vibe-motion__3D-Chladni",
+      "name": "vibe-motion/3D-Chladni",
+      "url": "https://github.com/vibe-motion/3D-Chladni",
+      "license": "Apache-2.0",
+      "commercialSafe": true,
+      "assetCount": 3,
+      "categories": ["3d-webgl"],
+      "engineContract": ["threejs-canvas"],
+      "commit": "74d31fa1abfc",
+      "licenseNote": "Code Apache-2.0; promotional presets CC-BY-NC-4.0; bundled MP3 Pixabay UNLICENSED-REF."
+    },
+    {
+      "id": "vibe-motion__auto-motion",
+      "name": "vibe-motion/auto-motion",
+      "url": "https://github.com/vibe-motion/auto-motion",
+      "license": "UNLICENSED-REF",
+      "commercialSafe": false,
+      "assetCount": 26,
+      "categories": ["preset"],
+      "engineContract": ["hyperframes"],
+      "commit": "17ead629d010"
+    },
+    {
+      "id": "vibe-motion__skills",
+      "name": "vibe-motion/skills",
+      "url": "https://github.com/vibe-motion/skills",
+      "license": "UNLICENSED-REF",
+      "commercialSafe": false,
+      "assetCount": 7,
+      "categories": ["3d-webgl", "style-demo"],
+      "engineContract": ["p5-canvas", "standalone-html", "threejs-canvas"],
+      "commit": "f558ec411484"
+    },
+    {
+      "id": "vibe-motion__threejs-earth",
+      "name": "vibe-motion/threejs-earth",
+      "url": "https://github.com/vibe-motion/threejs-earth",
+      "license": "UNLICENSED-REF",
+      "commercialSafe": false,
+      "assetCount": 1,
+      "categories": ["3d-webgl"],
+      "engineContract": ["threejs-canvas"],
+      "commit": "19fbaf6c0f05"
+    },
+    {
+      "id": "vibe-motion__threejs-boids",
+      "name": "vibe-motion/threejs-boids",
+      "url": "https://github.com/vibe-motion/threejs-boids",
+      "license": "UNLICENSED-REF",
+      "commercialSafe": false,
+      "assetCount": 1,
+      "categories": ["3d-webgl"],
+      "engineContract": ["threejs-canvas"],
+      "commit": "b184c3762130"
+    },
+    {
+      "id": "vibe-motion__fisheye-motion",
+      "name": "vibe-motion/fisheye-motion",
+      "url": "https://github.com/vibe-motion/fisheye-motion",
+      "license": "UNLICENSED-REF",
+      "commercialSafe": false,
+      "assetCount": 1,
+      "categories": ["style-demo"],
+      "engineContract": ["standalone-html"],
+      "commit": "c163ee8c20ff"
+    }
+  ],
+  "sfxSummary": {
+    "byCategory": {
+      "click": 514,
+      "notification": 353,
+      "impact": 259,
+      "whoosh": 253,
+      "ui-misc": 229,
+      "instrument": 102,
+      "ambient": 100,
+      "music": 95,
+      "pop": 73,
+      "typing": 15
+    },
+    "byFormat": {
+      "mp3": 977,
+      "ogg": 804,
+      "wav": 110,
+      "flac": 102
+    },
+    "byLicense": {
+      "CC0-1.0": 1730,
+      "UNLICENSED-REF": 111,
+      "MIT": 110,
+      "Apache-2.0": 42
+    }
+  },
+  "sfxRepos": [
+    {
+      "id": "romainsimon__uisfx",
+      "name": "romainsimon/uisfx",
+      "url": "https://github.com/romainsimon/uisfx",
+      "kind": "dedicated-sfx",
+      "license": "CC0-1.0",
+      "commercialSafe": true,
+      "assetCount": 936,
+      "commercialSafeCount": 936,
+      "referenceOnlyCount": 0,
+      "categories": ["ambient", "click", "impact", "notification", "pop", "typing", "whoosh"],
+      "formats": ["mp3"],
+      "commit": "9950fe66f993"
+    },
+    {
+      "id": "kapishdima__soundcn",
+      "name": "kapishdima/soundcn",
+      "url": "https://github.com/kapishdima/soundcn",
+      "kind": "dedicated-sfx",
+      "license": "CC0-1.0 / MIT (kenney_*); UNLICENSED-REF (wow/)",
+      "commercialSafe": true,
+      "assetCount": 731,
+      "commercialSafeCount": 621,
+      "referenceOnlyCount": 110,
+      "categories": ["ambient", "click", "impact", "music", "notification", "pop", "ui-misc", "whoosh"],
+      "formats": ["ogg"],
+      "commit": "7cbfbb3f56e8",
+      "licenseNote": "621 assets/kenney_* sounds are CC0-1.0; 110 assets/wow/ sounds are UNLICENSED-REF and excluded from commercial default."
+    },
+    {
+      "id": "Calinou__kenney-interface-sounds",
+      "name": "Calinou/kenney-interface-sounds",
+      "url": "https://github.com/Calinou/kenney-interface-sounds",
+      "kind": "dedicated-sfx",
+      "license": "CC0-1.0",
+      "commercialSafe": true,
+      "assetCount": 100,
+      "commercialSafeCount": 100,
+      "referenceOnlyCount": 0,
+      "categories": ["click", "impact", "notification", "pop", "ui-misc", "whoosh"],
+      "formats": ["wav"],
+      "commit": "4596a49eaf5a"
+    },
+    {
+      "id": "ignition-bench__sound-library",
+      "name": "ignition-bench/sound-library",
+      "url": "https://github.com/ignition-bench/sound-library",
+      "kind": "dedicated-sfx",
+      "license": "CC0-1.0",
+      "commercialSafe": true,
+      "assetCount": 73,
+      "commercialSafeCount": 73,
+      "referenceOnlyCount": 0,
+      "categories": ["ambient", "impact", "pop", "ui-misc", "whoosh"],
+      "formats": ["ogg"],
+      "commit": "2573312a2074"
+    },
+    {
+      "id": "vibe-motion__sound",
+      "name": "vibe-motion/sound",
+      "url": "https://github.com/vibe-motion/sound",
+      "kind": "sfx-cli-tool",
+      "license": "UNLICENSED-REF",
+      "commercialSafe": false,
+      "assetCount": 0,
+      "commercialSafeCount": 0,
+      "referenceOnlyCount": 0,
+      "categories": [],
+      "formats": [],
+      "commit": "5cedc7e0fd0f",
+      "licenseNote": "Python Freesound search/filter/preview CLI skill (0 bundled audio files; no root LICENSE)."
+    },
+    {
+      "id": "Vincentwei1021__mg-styles-15",
+      "name": "Vincentwei1021/mg-styles-15",
+      "url": "https://github.com/Vincentwei1021/mg-styles-15",
+      "kind": "motion-repo-audio",
+      "license": "MIT",
+      "commercialSafe": true,
+      "assetCount": 108,
+      "commercialSafeCount": 108,
+      "referenceOnlyCount": 0,
+      "categories": ["instrument", "pop", "whoosh"],
+      "formats": ["flac", "wav"],
+      "commit": "3d7fcf76ecfb"
+    },
+    {
+      "id": "heygen-com__hyperframes",
+      "name": "heygen-com/hyperframes",
+      "url": "https://github.com/heygen-com/hyperframes",
+      "kind": "motion-repo-audio",
+      "license": "Apache-2.0",
+      "commercialSafe": true,
+      "assetCount": 22,
+      "commercialSafeCount": 22,
+      "referenceOnlyCount": 0,
+      "categories": ["click", "impact", "music", "notification", "pop", "typing", "whoosh"],
+      "formats": ["mp3", "wav"],
+      "commit": "65184df750a6"
+    },
+    {
+      "id": "Vincentwei1021__video-shotcraft",
+      "name": "Vincentwei1021/video-shotcraft",
+      "url": "https://github.com/Vincentwei1021/video-shotcraft",
+      "kind": "motion-repo-audio",
+      "license": "Apache-2.0",
+      "commercialSafe": true,
+      "assetCount": 16,
+      "commercialSafeCount": 16,
+      "referenceOnlyCount": 0,
+      "categories": ["click", "impact", "music", "notification", "pop", "typing", "whoosh"],
+      "formats": ["mp3"],
+      "commit": "4f563b92a0fa"
+    },
+    {
+      "id": "nexu-io__html-video",
+      "name": "nexu-io/html-video",
+      "url": "https://github.com/nexu-io/html-video",
+      "kind": "motion-repo-audio",
+      "license": "Apache-2.0",
+      "commercialSafe": true,
+      "assetCount": 4,
+      "commercialSafeCount": 4,
+      "referenceOnlyCount": 0,
+      "categories": ["ambient", "notification", "whoosh"],
+      "formats": ["mp3"],
+      "commit": "ae9a8cd3a7ec"
+    },
+    {
+      "id": "nateherkai__herk-edit-kit",
+      "name": "nateherkai/herk-edit-kit",
+      "url": "https://github.com/nateherkai/herk-edit-kit",
+      "kind": "motion-repo-audio",
+      "license": "MIT",
+      "commercialSafe": true,
+      "assetCount": 2,
+      "commercialSafeCount": 2,
+      "referenceOnlyCount": 0,
+      "categories": ["music"],
+      "formats": ["mp3"],
+      "commit": "10511e5af86f"
+    },
+    {
+      "id": "vibe-motion__3D-Chladni",
+      "name": "vibe-motion/3D-Chladni",
+      "url": "https://github.com/vibe-motion/3D-Chladni",
+      "kind": "motion-repo-audio",
+      "license": "UNLICENSED-REF",
+      "commercialSafe": false,
+      "assetCount": 1,
+      "commercialSafeCount": 0,
+      "referenceOnlyCount": 1,
+      "categories": ["music"],
+      "formats": ["mp3"],
+      "commit": "74d31fa1abfc",
+      "licenseNote": "Bundled MP3 is third-party Pixabay audio; excluded from standalone redistribution and commercial default."
+    }
+  ]
+}

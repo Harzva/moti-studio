@@ -734,6 +734,108 @@ class MediaVerifierTest(unittest.TestCase):
         self.assertEqual(self.codes(self.tmp / "missing.mp4"), ["UNDECODABLE_MEDIA"])
 
 
+class SfxMixingTest(WorkerTestCase):
+    def _build_sfx_library(self) -> Path:
+        lib = self.tmp / "sfx-lib"
+        hf_sfx = lib / "repos" / "heygen-com__hyperframes" / "skills" / "media-use" / "audio" / "assets" / "sfx"
+        hf_sfx.mkdir(parents=True)
+        demo = lib / "repos" / "demo"
+        demo.mkdir(parents=True)
+        for name, freq in (("click.mp3", 1200), ("pop.mp3", 800), ("whoosh-short.mp3", 440), ("ping.mp3", 1600)):
+            ffmpeg_make(hf_sfx / name, "-f", "lavfi", "-i", f"sine=frequency={freq}:duration=0.25",
+                        "-c:a", "libmp3lame", "-q:a", "4")
+        ffmpeg_make(demo / "chime.wav", "-f", "lavfi", "-i", "sine=frequency=960:duration=0.3",
+                    "-ar", "44100", "-ac", "1")
+        catalog = {
+            "schema": "wemediabot.sfx-catalog/1",
+            "items": [
+                {"id": "demo-chime-01", "relPath": "repos/demo/chime.wav", "commercialSafe": True, "license": "CC0-1.0"}
+            ],
+        }
+        (lib / "sfx-catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+        return lib
+
+    def test_sfx_path_traversal_symlink_and_bounds_rejected(self) -> None:
+        lib = self._build_sfx_library()
+        outside = self.tmp / "secret.wav"
+        ffmpeg_make(outside, "-f", "lavfi", "-i", "sine=frequency=300:duration=0.2")
+        (lib / "repos" / "demo" / "escape.wav").symlink_to(outside)
+        worker = self.make_worker(sfx_library_root=str(lib))
+        for bad in ("../secret.wav", "../../etc/passwd", "/etc/passwd", str(outside), "repos/../../secret.wav",
+                    "repos\\demo\\chime.wav", "C:/secret.wav", "click\x00.mp3", "./click.mp3",
+                    "repos/demo//chime.wav", "repos/demo/escape.wav"):
+            with self.subTest(sample=bad):
+                self.assertWorkerError(
+                    worker,
+                    payload({"inlineHtml": composition_html(), "sfxEvents": [{"time": 0.2, "sample": bad}]}),
+                    "content_error", 400, "path_traversal",
+                )
+        self.assertWorkerError(
+            worker,
+            payload({"inlineHtml": composition_html(), "sfxEvents": [{"time": 0.2, "sample": "sfx-catalog.json"}]}),
+            "content_error", 400, "invalid_sfx_sample",
+        )
+        too_many = [{"time": i * 0.05, "sample": "click"} for i in range(41)]
+        self.assertWorkerError(
+            worker, payload({"inlineHtml": composition_html(), "sfxEvents": too_many}),
+            "content_error", 400, "invalid_sfx_events",
+        )
+        self.assertWorkerError(
+            worker, payload({"inlineHtml": composition_html(), "sfxEvents": [{"time": -0.5, "sample": "click"}]}),
+            "content_error", 400, "invalid_sfx_events",
+        )
+        self.assertEqual(self.fake_calls(), [], "renderer must not run when sfxEvents are rejected")
+
+    def test_real_ffmpeg_sfx_mixing_produces_verified_single_aac_mp4(self) -> None:
+        lib = self._build_sfx_library()
+        worker = self.make_worker(sfx_library_root=str(lib))
+        result = worker.render(payload({
+            "inlineHtml": composition_html(),
+            "sfxEvents": [
+                {"time": 0.2, "sample": "whoosh-short", "level": 0.6},
+                {"time": 1.1, "sample": "demo-chime-01", "level": 0.55},
+                {"time": 2.1, "sample": "repos/demo/chime.wav", "level": 0.45},
+            ],
+        }))
+        self.assertTrue(result["success"])
+        self.assertTrue(result["verifiedCurrentRender"])
+        self.assertEqual(result["metadata"]["sfxMixedCount"], 3)
+        self.assertFalse(walk_keys(result) & FORBIDDEN)
+        video_path = worker.artifacts[result["artifactId"]]["video"]
+        streams = verifier.probe(video_path)["streams"]
+        video_streams = [s for s in streams if s.get("codec_type") == "video"]
+        audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
+        self.assertEqual(len(video_streams), 1)
+        self.assertEqual(len(audio_streams), 1)
+        self.assertEqual(audio_streams[0]["codec_name"], "aac")
+        self.assertEqual(str(audio_streams[0]["sample_rate"]), "48000")
+        self.assertEqual(int(audio_streams[0]["channels"]), 2)
+        self.assertEqual(audio_streams[0].get("channel_layout"), "stereo")
+        report = verifier.inspect_media(video_path, expect_audio=True, expected_width=320, expected_height=180,
+                                        expected_duration=3.0)
+        self.assertTrue(report["passed"], report["defects"])
+        self.assertEqual(report["streams"]["audioStreams"], 1)
+
+    def test_auto_sfx_places_cues_and_mixes_verified_audio(self) -> None:
+        lib = Path(worker_mod.DEFAULT_SFX_LIBRARY_ROOT)
+        if not (lib / "sfx-catalog.json").is_file():
+            lib = self._build_sfx_library()
+        worker = self.make_worker(sfx_library_root=str(lib))
+        result = worker.render(payload({"inlineHtml": composition_html(), "autoSfx": True}))
+        self.assertTrue(result["success"])
+        self.assertTrue(result["verifiedCurrentRender"])
+        self.assertGreaterEqual(result["metadata"]["sfxMixedCount"], 3)
+        self.assertFalse(walk_keys(result) & FORBIDDEN)
+        video_path = worker.artifacts[result["artifactId"]]["video"]
+        streams = verifier.probe(video_path)["streams"]
+        audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
+        self.assertEqual(len(audio_streams), 1)
+        self.assertEqual((audio_streams[0]["codec_name"], str(audio_streams[0]["sample_rate"]),
+                          int(audio_streams[0]["channels"])), ("aac", "48000", 2))
+        audit = json.loads((worker.artifact_root / "audit" / f"{result['artifactId']}.verifier.json").read_text())
+        self.assertEqual(audit["sfxMixedCount"], result["metadata"]["sfxMixedCount"])
+
+
 class McpStdioTest(WorkerTestCase, ServerMixin):
     def test_initialize_list_and_call_tools(self) -> None:
         worker = self.make_worker()
