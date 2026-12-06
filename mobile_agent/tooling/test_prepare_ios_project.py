@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 
 from prepare_ios_project import (
+    BACKGROUND_TASK_IDENTIFIERS,
+    LOCAL_NETWORK_USAGE,
     MICROPHONE_USAGE,
     SPEECH_RECOGNITION_USAGE,
     prepare,
@@ -39,6 +41,14 @@ class PrepareIosProjectTest(unittest.TestCase):
         self.assertEqual(
             prepared['NSSpeechRecognitionUsageDescription'],
             SPEECH_RECOGNITION_USAGE,
+        )
+        self.assertEqual(
+            prepared['NSLocalNetworkUsageDescription'],
+            LOCAL_NETWORK_USAGE,
+        )
+        self.assertEqual(
+            prepared['BGTaskSchedulerPermittedIdentifiers'],
+            list(BACKGROUND_TASK_IDENTIFIERS),
         )
         self.assertEqual(
             prepared['CFBundleURLTypes'][0]['NSSpeechRecognitionUsageDescription'],

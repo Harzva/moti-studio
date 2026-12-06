@@ -16,7 +16,7 @@ library;
 class AppStrings {
   AppStrings._();
 
-  static const String appName = 'MobileCode';
+  static const String appName = 'Moti';
   static const String appTagline = '随时随地，Vibing Coding';
   static const String appSlogan = '用安卓开发安卓，用安卓开发世界';
   static const String appSloganAlt = '让手机发烫的除了游戏，还有你写的每一行代码';

@@ -243,13 +243,26 @@ class VoiceService {
       _transcriptController ??= StreamController<String>.broadcast();
       _audioLevelController ??= StreamController<AudioLevel>.broadcast();
 
+      if (_speech.isAvailable) {
+        _lastError = '';
+        if (_state == VoiceState.error) {
+          _setState(VoiceState.idle);
+        }
+        return true;
+      }
+
       final available = await _speech.initialize(
         onError: _onSpeechError,
         onStatus: _onSpeechStatus,
         debugLogging: kDebugMode,
       );
 
-      if (!available) {
+      if (available) {
+        _lastError = '';
+        if (_state == VoiceState.error) {
+          _setState(VoiceState.idle);
+        }
+      } else {
         _lastError = 'Speech recognition not available on this device';
         _setState(VoiceState.error);
       }
@@ -290,6 +303,11 @@ class VoiceService {
   Future<void> startListening() async {
     if (_speech.isListening) {
       throw StateError('Already listening. Call stopListening() first.');
+    }
+
+    if (!_speech.isAvailable) {
+      final available = await initialize();
+      if (!available) return;
     }
 
     _transcript = '';
@@ -813,7 +831,9 @@ class VoiceService {
   /// Dispose all resources and stream controllers.
   void dispose() {
     _stopAudioLevelSimulation();
-    _speech.cancel();
+    if (_speech.isListening) {
+      _speech.cancel();
+    }
 
     _stateController?.close();
     _transcriptController?.close();

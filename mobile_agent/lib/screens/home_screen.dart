@@ -3778,7 +3778,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
           child: _MobileChatTopBar(
-            title: 'MobileCode',
+            title: 'Moti',
             onMenu: _openDrawer,
           ),
         ),
@@ -4328,7 +4328,7 @@ class _TopBar extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'MobileCode',
+                'Moti',
                 style: TextStyle(
                     color: _text, fontSize: 28, fontWeight: FontWeight.w700),
               ),
@@ -4671,7 +4671,7 @@ class _MobileCodeDrawer extends StatelessWidget {
               child: Row(
                 children: [
                   const Expanded(
-                    child: Text('MobileCode',
+                    child: Text('Moti',
                         style: TextStyle(
                             color: _text,
                             fontSize: 24,
@@ -13956,6 +13956,7 @@ class _ChatPanelState extends State<_ChatPanel> {
   bool _autoScrollScheduled = false;
   HttpClient? _agentProviderClient;
   bool _voiceAvailable = false;
+  bool _voiceInitializing = false;
   VoiceState _voiceState = VoiceState.idle;
   StreamSubscription<String>? _voiceTranscriptSub;
   StreamSubscription<VoiceState>? _voiceStateSub;
@@ -14614,7 +14615,7 @@ class _ChatPanelState extends State<_ChatPanel> {
         () => _harnessPermissionMode = HarnessPermissionStore.instance.mode);
   }
 
-  Future<void> _initVoiceInput() async {
+  void _initVoiceInput() {
     _voiceTranscriptSub = _voiceService.onTranscriptUpdate.listen((text) {
       if (!mounted || text.trim().isEmpty) return;
       _promptController.text = text;
@@ -14625,12 +14626,6 @@ class _ChatPanelState extends State<_ChatPanel> {
     _voiceStateSub = _voiceService.onStateChange.listen((state) {
       if (!mounted) return;
       setState(() => _voiceState = state);
-    });
-    final available = await _voiceService.initialize();
-    if (!mounted) return;
-    setState(() {
-      _voiceAvailable = available;
-      _voiceState = _voiceService.currentState;
     });
   }
 
@@ -15131,15 +15126,24 @@ class _ChatPanelState extends State<_ChatPanel> {
   }
 
   Future<void> _toggleVoiceInput() async {
+    if (_voiceInitializing) return;
     if (!_voiceAvailable) {
-      final available = await _voiceService.initialize();
-      if (!mounted) return;
-      setState(() => _voiceAvailable = available);
-      if (!available) {
-        _showMessage(_voiceService.lastError.isEmpty
-            ? 'Voice input is not available'
-            : _voiceService.lastError);
-        return;
+      _voiceInitializing = true;
+      try {
+        final available = await _voiceService.initialize();
+        if (!mounted) return;
+        setState(() {
+          _voiceAvailable = available;
+          _voiceState = _voiceService.currentState;
+        });
+        if (!available) {
+          _showMessage(_voiceService.lastError.isEmpty
+              ? 'Voice input is not available'
+              : _voiceService.lastError);
+          return;
+        }
+      } finally {
+        _voiceInitializing = false;
       }
     }
 
@@ -20406,9 +20410,8 @@ class _AgentModeSummaryButton extends StatelessWidget {
         onTap: running ? null : onTap,
         borderRadius: BorderRadius.circular(14),
         child: Container(
-          height: 42,
-          constraints: const BoxConstraints(maxWidth: 172),
-          padding: const EdgeInsets.symmetric(horizontal: 11),
+          constraints: const BoxConstraints(minHeight: 42, maxWidth: 172),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
           decoration: BoxDecoration(
             color: color.withOpacity(0.10),
             borderRadius: BorderRadius.circular(14),
@@ -20427,6 +20430,7 @@ class _AgentModeSummaryButton extends StatelessWidget {
               const SizedBox(width: 6),
               Flexible(
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -20435,18 +20439,23 @@ class _AgentModeSummaryButton extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          color: _faint,
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w800),
+                        color: _faint,
+                        fontSize: 9.5,
+                        height: 1.15,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
+                    const SizedBox(height: 1),
                     Text(
                       detail,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                          color: _text,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w900),
+                        color: _text,
+                        fontSize: 11.5,
+                        height: 1.18,
+                        fontWeight: FontWeight.w900,
+                      ),
                     ),
                   ],
                 ),
