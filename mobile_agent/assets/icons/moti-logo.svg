@@ -1,0 +1,97 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="squircleClip">
+      <rect width="512" height="512" rx="116"/>
+    </clipPath>
+    <linearGradient id="bgBase" x1="36" y1="24" x2="476" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B1B3B"/>
+      <stop offset="48%" stop-color="#121228"/>
+      <stop offset="100%" stop-color="#0B0B1A"/>
+    </linearGradient>
+    <radialGradient id="glowIce" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(132 148) rotate(45) scale(240 220)">
+      <stop offset="0%" stop-color="#56CCF2" stop-opacity="0.25"/>
+      <stop offset="55%" stop-color="#56CCF2" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#56CCF2" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowViolet" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(256 326) rotate(90) scale(210 230)">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.30"/>
+      <stop offset="60%" stop-color="#8B5CF6" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowCoral" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(384 190) rotate(135) scale(210 190)">
+      <stop offset="0%" stop-color="#FF6B6B" stop-opacity="0.20"/>
+      <stop offset="55%" stop-color="#F5C26B" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#FF6B6B" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sparkHalo" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(262 146) scale(92 92)">
+      <stop offset="0%" stop-color="#F5C26B" stop-opacity="0.36"/>
+      <stop offset="50%" stop-color="#FF6B6B" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#FF6B6B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rimStroke" x1="48" y1="24" x2="464" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9BE7FF" stop-opacity="0.36"/>
+      <stop offset="45%" stop-color="#8B5CF6" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#F5C26B" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="leftLegGrad" x1="126" y1="398" x2="126" y2="150" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#35A8F5"/>
+      <stop offset="52%" stop-color="#4CC1F7"/>
+      <stop offset="76%" stop-color="#2879B8"/>
+      <stop offset="100%" stop-color="#1E5288"/>
+    </linearGradient>
+    <linearGradient id="rightLegGrad" x1="386" y1="150" x2="386" y2="398" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9E3356"/>
+      <stop offset="24%" stop-color="#D44C6B"/>
+      <stop offset="52%" stop-color="#FF786B"/>
+      <stop offset="100%" stop-color="#F5C26B"/>
+    </linearGradient>
+    <linearGradient id="leftDiagGrad" x1="112" y1="164" x2="262" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#84ECFF"/>
+      <stop offset="30%" stop-color="#56CCF2"/>
+      <stop offset="72%" stop-color="#7B62F2"/>
+      <stop offset="100%" stop-color="#4A32B2"/>
+    </linearGradient>
+    <linearGradient id="rightDiagGrad" x1="244" y1="322" x2="398" y2="166" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8B5CF6"/>
+      <stop offset="48%" stop-color="#CB63DF"/>
+      <stop offset="100%" stop-color="#FF6B6B"/>
+    </linearGradient>
+    <linearGradient id="sheenLeft" x1="142" y1="180" x2="220" y2="262" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sheenRight" x1="370" y1="180" x2="292" y2="262" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="playSparkGrad" x1="232" y1="108" x2="298" y2="180" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF7DC"/>
+      <stop offset="45%" stop-color="#F5C26B"/>
+      <stop offset="100%" stop-color="#FF6B6B"/>
+    </linearGradient>
+    <linearGradient id="motionArcGrad" x1="144" y1="418" x2="368" y2="418" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#56CCF2" stop-opacity="0"/>
+      <stop offset="28%" stop-color="#56CCF2" stop-opacity="0.48"/>
+      <stop offset="52%" stop-color="#8B5CF6" stop-opacity="0.58"/>
+      <stop offset="76%" stop-color="#F5C26B" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#FF6B6B" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#squircleClip)">
+    <rect width="512" height="512" fill="url(#bgBase)"/>
+    <rect width="512" height="512" fill="url(#glowIce)"/>
+    <rect width="512" height="512" fill="url(#glowViolet)"/>
+    <rect width="512" height="512" fill="url(#glowCoral)"/>
+    <circle cx="262" cy="146" r="92" fill="url(#sparkHalo)"/>
+    <path d="M126 370V178" stroke="url(#leftLegGrad)" stroke-width="58" stroke-linecap="round"/>
+    <path d="M386 178V370" stroke="url(#rightLegGrad)" stroke-width="58" stroke-linecap="round"/>
+    <path d="M126 178L256 314" stroke="url(#leftDiagGrad)" stroke-width="58" stroke-linecap="round"/>
+    <path d="M256 314L386 178" stroke="url(#rightDiagGrad)" stroke-width="58" stroke-linecap="round"/>
+    <path d="M142 180L218 260" stroke="url(#sheenLeft)" stroke-width="5" stroke-linecap="round"/>
+    <path d="M370 180L294 260" stroke="url(#sheenRight)" stroke-width="5" stroke-linecap="round"/>
+    <path d="M245.2 114.9L288.8 139.2Q301 146 288.8 152.8L245.2 177.1Q233 184 233 170V122Q233 108 245.2 114.9Z" fill="url(#playSparkGrad)"/>
+    <path d="M244 123L275 140.5" stroke="#FFFFFF" stroke-opacity="0.48" stroke-width="4" stroke-linecap="round"/>
+    <path d="M146 418Q256 436 366 418" stroke="url(#motionArcGrad)" stroke-width="5.5" stroke-linecap="round"/>
+    <rect x="2" y="2" width="508" height="508" rx="114" stroke="url(#rimStroke)" stroke-width="3"/>
+  </g>
+</svg>
