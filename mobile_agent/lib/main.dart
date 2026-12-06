@@ -153,7 +153,7 @@ class _MobileAgentAppState extends State<MobileAgentApp> with WidgetsBindingObse
     );
 
     return MaterialApp(
-      title: 'Mobile Agent',
+      title: 'Moti Studio',
       debugShowCheckedModeBanner: false,
       navigatorKey: _navigatorKey,
       theme: theme,

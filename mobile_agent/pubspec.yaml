@@ -1,8 +1,8 @@
 name: mobile_agent
-description: "Mobile Agent - A lightweight Vibing Coding AI companion for mobile devices"
+description: "Moti Studio — Mobile HTML Motion & Video Harness"
 publish_to: 'none'
 
-version: 0.1.78+68
+version: 0.2.0+69
 
 environment:
   sdk: ^3.6.0
@@ -103,3 +103,5 @@ flutter:
     - assets/role_avatars/
     - assets/icons/
     - assets/token_pricing/
+    - assets/moti_templates/
+    - assets/moti_templates/starters/

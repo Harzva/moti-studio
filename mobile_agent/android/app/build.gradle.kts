@@ -16,7 +16,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.mobilecode.app"
+        applicationId = "com.harzva.motistudio"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -30,13 +30,13 @@ android {
     productFlavors {
         create("pure") {
             dimension = "distribution"
-            resValue("string", "app_name", "MobileCode")
+            resValue("string", "app_name", "Moti Studio")
         }
         create("devharness") {
             dimension = "distribution"
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
-            resValue("string", "app_name", "MobileCode Dev")
+            resValue("string", "app_name", "Moti Studio Dev")
         }
     }
 

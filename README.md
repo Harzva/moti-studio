@@ -1,21 +1,21 @@
-# MobileCode
+# Moti Studio
 
 <p align="center">
-  <img src="mobile_agent/assets/icons/mobilecode-logo.svg" alt="MobileCode logo" width="96">
+  <img src="mobile_agent/assets/icons/mobilecode-logo.svg" alt="Moti Studio logo" width="96">
   <br />
-  <strong>Phone-native AI Coding Harness</strong>
+  <strong>Mobile HTML Motion &amp; Video Harness</strong>
   <br />
-  The agent harness runs on the phone. Models can be remote; the coding loop, files, previews, runtime routing, and shipping controls stay in MobileCode.
+  Evolved from <a href="https://github.com/Harzva/mobilecode">Harzva/mobilecode</a>, pairing with <strong>Mika</strong> &amp; <strong>BotStudio</strong>. Author, preview, verify, and ship HTML motion scenes and rendered video directly from a phone-native harness.
   <br />
-  不是远程 IDE 的手机壳，而是真正把 agent loop、工具状态、文件、预览和发布控制面放到手机本机的 MobileCode。
+  由 <code>Harzva/mobilecode</code> 演进而来，与 <strong>Mika</strong> 和 <strong>BotStudio</strong> 协同的移动端 HTML 动效与视频 Harness——在手机本机闭环完成 Agent 编排、模板加载、WebView 动效预览、渲染证据核验与发布。
 </p>
 
 <p align="center">
-  <a href="https://github.com/Harzva/mobilecode/actions/workflows/mobile-runtime-ci.yml"><img alt="Mobile Runtime CI" src="https://github.com/Harzva/mobilecode/actions/workflows/mobile-runtime-ci.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/Harzva/mobilecode/actions/workflows/mobile-app-release.yml"><img alt="Mobile App Release" src="https://github.com/Harzva/mobilecode/actions/workflows/mobile-app-release.yml/badge.svg"></a>
-  <a href="https://github.com/Harzva/mobilecode/actions/workflows/android-apk.yml"><img alt="Android APK" src="https://github.com/Harzva/mobilecode/actions/workflows/android-apk.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/Harzva/mobilecode/actions/workflows/android-app-test.yml"><img alt="Android Smoke" src="https://github.com/Harzva/mobilecode/actions/workflows/android-app-test.yml/badge.svg?branch=main"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.1.78-2555FF">
+  <a href="https://github.com/Harzva/moti-studio/actions/workflows/mobile-runtime-ci.yml"><img alt="Mobile Runtime CI" src="https://github.com/Harzva/moti-studio/actions/workflows/mobile-runtime-ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Harzva/moti-studio/actions/workflows/mobile-app-release.yml"><img alt="Mobile App Release" src="https://github.com/Harzva/moti-studio/actions/workflows/mobile-app-release.yml/badge.svg"></a>
+  <a href="https://github.com/Harzva/moti-studio/actions/workflows/android-apk.yml"><img alt="Android APK" src="https://github.com/Harzva/moti-studio/actions/workflows/android-apk.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Harzva/moti-studio/actions/workflows/android-app-test.yml"><img alt="Android Smoke" src="https://github.com/Harzva/moti-studio/actions/workflows/android-app-test.yml/badge.svg?branch=main"></a>
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.2.0-2555FF">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20Flutter-0B9B7E">
 </p>
 
@@ -28,9 +28,9 @@
   ·
   <a href="https://harzva.github.io/mobilecode/mobilecode-principle-video.html">HTML Principle Video</a>
   ·
-  <a href="https://github.com/Harzva/mobilecode/releases/tag/v0.1.78">Download v0.1.78 app</a>
+  <a href="https://github.com/Harzva/moti-studio/releases/tag/v0.2.0">Download v0.2.0 app</a>
   ·
-  <a href="https://harzva.github.io/mobilecode/">GitHub Pages Demo</a>
+  <a href="https://github.com/Harzva/mobilecode">Upstream MobileCode</a>
 </p>
 
 <p align="center">
