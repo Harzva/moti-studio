@@ -163,6 +163,63 @@ class ScreenshotToCodeService {
     return _parseCodeResult(response, framework);
   }
 
+  // ── Vision-to-Motion HTML (HyperFrames) ─────────────────────────
+
+  /// Reconstructs a reference poster or video frame as editable HyperFrames
+  /// motion HTML. Works with CodingDINO 27B via an OpenAI-compatible
+  /// `/v1/chat/completions` endpoint as well as Gemini / Claude vision.
+  Future<CodeConversionResult> convertToMotionHtml(
+    String imageBase64,
+    ApiConfig config, {
+    String aspectRatio = '16:9',
+    int durationSeconds = 6,
+    String? userGoal,
+  }) async {
+    final prompt = buildMotionHtmlReconstructionPrompt(
+      aspectRatio: aspectRatio,
+      durationSeconds: durationSeconds,
+      userGoal: userGoal,
+    );
+    final response = await _analyzeImage(prompt, imageBase64, config);
+    return _parseCodeResult(response, TargetFramework.html);
+  }
+
+  static ({int width, int height}) motionCanvasSize(String aspectRatio) =>
+      switch (aspectRatio.trim()) {
+        '9:16' => (width: 1080, height: 1920),
+        '1:1' => (width: 1080, height: 1080),
+        '4:5' => (width: 1080, height: 1350),
+        _ => (width: 1920, height: 1080),
+      };
+
+  static String buildMotionHtmlReconstructionPrompt({
+    String aspectRatio = '16:9',
+    int durationSeconds = 6,
+    String? userGoal,
+  }) {
+    final size = motionCanvasSize(aspectRatio);
+    final seconds = durationSeconds.clamp(2, 30);
+    final goal = userGoal?.trim();
+    return '''
+You are a motion designer who writes HyperFrames HTML. Rebuild the attached reference (poster, UI screenshot, or video frame) as ONE editable, self-contained motion HTML file.
+
+Composition contract (required):
+- Root stage: <div id="stage" data-composition-id="main" data-start="0" data-duration="$seconds" data-width="${size.width}" data-height="${size.height}">, sized exactly ${size.width}x${size.height} px ($aspectRatio).
+- Register a deterministic timeline: window.__timelines = window.__timelines || {}; window.__timelines['main'] = { duration(), totalTime(t), seek(t), progress(p), pause(), play() }.
+- totalTime(t) / seek(t) must set every animated property purely from t (0..$seconds s). No Math.random(), Date.now(), requestAnimationFrame-driven state, or CSS animations that run on their own clock.
+- Everything offline: inline <style> and <script>, no CDN fonts, scripts, or remote images. Recreate imagery with CSS shapes, gradients, or inline SVG.
+
+Reconstruction rules:
+- Match the reference layout, hierarchy, palette (as CSS custom properties), typography scale, spacing, and corner radii as closely as possible.
+- Keep all visible copy as real text elements with readable contrast so it stays editable.
+- Add purposeful motion: staggered entrances for headline, supporting text, and key shapes in the first ~40%, a gentle hold or accent motion in the middle, and a clean settle by the end. Every second must show visible change or an intentional hold — no blank or frozen-black frames.
+- Use transform and opacity for animation; ease with cubic curves implemented in JS.
+${goal == null || goal.isEmpty ? '' : '\nCreative goal from the user: $goal\n'}
+Return ONLY the complete file in one ```html ... ``` block, then a short explanation in Chinese.
+List extracted colors as: - ColorName: #RRGGBB'''
+        .trim();
+  }
+
   // ── Prompt Builders ─────────────────────────────────────────────
 
   String _buildFlutterPrompt(String? desc) => '''
@@ -251,6 +308,18 @@ Return code in appropriate markdown block. Explanation in Chinese.'''.trim();
 
   // ── Multimodal API ──────────────────────────────────────────────
 
+  /// OpenAI-compatible bases such as vLLM (`http://127.0.0.1:8000/v1`)
+  /// already include `/v1`; avoid requesting `/v1/v1/chat/completions`.
+  static String _openAiChatPath(String baseUrl) {
+    var normalized = baseUrl.trim();
+    while (normalized.endsWith('/')) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    return RegExp(r'/v\d+$').hasMatch(normalized)
+        ? '/chat/completions'
+        : '/v1/chat/completions';
+  }
+
   Future<String> _analyzeImage(String prompt, String imageBase64, ApiConfig config) async {
     _api.setBaseUrl(config.baseUrl);
     if (config.isGemini) return _analyzeGemini(prompt, imageBase64, config);
@@ -272,7 +341,7 @@ Return code in appropriate markdown block. Explanation in Chinese.'''.trim();
       'max_tokens': config.maxTokens ?? 4096,
       'temperature': config.temperature ?? 0.2,
     };
-    final response = await _api.post('/v1/chat/completions', data: body);
+    final response = await _api.post(_openAiChatPath(config.baseUrl), data: body);
     final choices = (response.data as Map)['choices'] as List?;
     if (choices == null || choices.isEmpty) return '';
     return ((choices[0] as Map)['message'] as Map)['content'] as String? ?? '';
@@ -337,9 +406,9 @@ Return code in appropriate markdown block. Explanation in Chinese.'''.trim();
         rawResponse: response, timestamp: DateTime.now(),
       );
     } catch (e, stack) {
-      developer.log('[S2C] Parse error: \$e\n\$stack', name: 'ScreenshotToCode');
+      developer.log('[S2C] Parse error: $e', name: 'ScreenshotToCode', error: e, stackTrace: stack);
       return CodeConversionResult(
-        code: '// Parse error: \$e', explanation: 'Parsing failed, please retry.',
+        code: '// Parse error: $e', explanation: 'Parsing failed, please retry.',
         colorPalette: const {}, components: const [], framework: fw,
         rawResponse: response, timestamp: DateTime.now(),
       );

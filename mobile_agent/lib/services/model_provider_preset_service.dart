@@ -125,4 +125,82 @@ class ModelProviderPresetService {
         ModelProviderPreset.anthropic,
         ModelProviderPreset.custom,
       ];
+
+  // ── CodingDINO 27B (vLLM, OpenAI-compatible) Vision-to-HTML profile ──
+  //
+  // `home_screen.dart` switches exhaustively on [ModelProviderPreset], so
+  // CodingDINO is exposed as a profile on top of the `custom` preset rather
+  // than as a new enum value.
+
+  static const codingDinoLabel = 'CodingDINO 27B (vLLM)';
+  static const codingDinoBaseUrl = 'http://127.0.0.1:8000/v1';
+  static const codingDinoModel = 'CodingDINO-27B';
+  static const codingDinoProfile = VisionPresetProfile(
+    id: 'codingdino-vllm',
+    label: codingDinoLabel,
+    preset: ModelProviderPreset.custom,
+    baseUrl: codingDinoBaseUrl,
+    model: codingDinoModel,
+    apiStyle: 'openai',
+    chatCompletionsPath: '/chat/completions',
+    supportsVision: true,
+  );
+
+  static bool isCodingDinoEndpoint({String baseUrl = '', String model = ''}) {
+    final probe = '$baseUrl $model'.toLowerCase();
+    return probe.contains('codingdino') || probe.contains('coding-dino');
+  }
+
+  /// Vision-capable profiles for screenshot/poster -> motion HTML.
+  static List<VisionPresetProfile> get visionProfiles =>
+      const [codingDinoProfile];
+
+  static VisionPresetProfile? detectVisionProfile({
+    required String baseUrl,
+    required String model,
+  }) =>
+      isCodingDinoEndpoint(baseUrl: baseUrl, model: model)
+          ? codingDinoProfile
+          : null;
+
+  /// Like [visionRoutingModels], but also recognises CodingDINO endpoints
+  /// configured through the `custom` preset.
+  static List<String> visionRoutingModelsFor({
+    required ModelProviderPreset preset,
+    String baseUrl = '',
+    String model = '',
+  }) {
+    if (isCodingDinoEndpoint(baseUrl: baseUrl, model: model)) {
+      final trimmed = model.trim();
+      return [trimmed.isEmpty ? codingDinoModel : trimmed];
+    }
+    return visionRoutingModels(preset);
+  }
+}
+
+/// A vision model profile layered on an existing [ModelProviderPreset].
+class VisionPresetProfile {
+  const VisionPresetProfile({
+    required this.id,
+    required this.label,
+    required this.preset,
+    required this.baseUrl,
+    required this.model,
+    required this.apiStyle,
+    required this.chatCompletionsPath,
+    this.supportsVision = true,
+  });
+
+  final String id;
+  final String label;
+  final ModelProviderPreset preset;
+  final String baseUrl;
+  final String model;
+
+  /// `openai` means `POST <baseUrl>/chat/completions` with `image_url` parts.
+  final String apiStyle;
+  final String chatCompletionsPath;
+  final bool supportsVision;
+
+  String get chatCompletionsUrl => '$baseUrl$chatCompletionsPath';
 }

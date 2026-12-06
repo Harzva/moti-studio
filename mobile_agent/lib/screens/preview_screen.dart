@@ -20,6 +20,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../core/theme.dart';
 import '../services/html_render_provider.dart';
+import '../services/moti_render_worker_config.dart';
 import '../services/preview_service.dart';
 import '../widgets/webview_preview.dart';
 
@@ -113,8 +114,25 @@ class _PreviewScreenState extends State<PreviewScreen> {
 
   bool _isFullScreen = false;
   bool _isExporting = false;
-  late final HtmlRenderProvider _videoRenderProvider;
+  late HtmlRenderProvider _videoRenderProvider;
   late final HtmlRenderProvider _pptxRenderProvider;
+
+  final MotiRenderWorkerConfigStore _workerConfigStore =
+      const MotiRenderWorkerConfigStore();
+  MotiRenderWorkerConfig _workerConfig = const MotiRenderWorkerConfig();
+
+  /// Broadcast view of the reload signal shared by the WebView and the
+  /// stale-render watcher (a single-subscription stream cannot feed both).
+  Stream<void>? _reloadBroadcast;
+  StreamSubscription<void>? _reloadSubscription;
+  String? _lastRenderedDigest;
+  HtmlRenderArtifact? _lastRenderedArtifact;
+  String? _currentDigest;
+
+  bool get _renderIsStale =>
+      _lastRenderedDigest != null &&
+      _currentDigest != null &&
+      _currentDigest != _lastRenderedDigest;
 
   @override
   void initState() {
@@ -123,9 +141,14 @@ class _PreviewScreenState extends State<PreviewScreen> {
     _selectedDeviceName = widget.initialDeviceName ?? 'iPhone 14';
     _isSplitView = widget.startInSplitView;
     _videoRenderProvider =
-        widget.videoRenderProvider ?? HyperFramesHtmlRenderProvider();
+        widget.videoRenderProvider ?? _workerConfig.toProvider();
     _pptxRenderProvider =
         widget.pptxRenderProvider ?? HtmlPptxRenderProvider();
+    _reloadBroadcast = (widget.reloadStream ?? _previewService.onFileChange)
+        .asBroadcastStream();
+    _reloadSubscription =
+        _reloadBroadcast!.listen((_) => unawaited(_refreshProjectDigest()));
+    unawaited(_loadWorkerConfig());
 
     if (widget.initialUrl != null) {
       _previewUrl = widget.initialUrl;
@@ -180,6 +203,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
 
   @override
   void dispose() {
+    _reloadSubscription?.cancel();
     _previewService.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
@@ -208,7 +232,12 @@ class _PreviewScreenState extends State<PreviewScreen> {
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: _buildAppBar(),
-      body: SafeArea(child: _buildBody()),
+      body: SafeArea(
+        child: Column(children: [
+          if (_renderIsStale) _buildStaleBanner(),
+          Expanded(child: _buildBody()),
+        ]),
+      ),
     );
   }
 
@@ -276,6 +305,11 @@ class _PreviewScreenState extends State<PreviewScreen> {
           onPressed: _isExporting ? null : _exportPptx,
         ),
         _ABtn(
+          icon: Icons.dns_outlined,
+          tip: 'Render Worker settings',
+          onPressed: _openWorkerConfigDialog,
+        ),
+        _ABtn(
             icon: _isSplitView ? Icons.view_agenda : Icons.vertical_split,
           tip: _isSplitView ? 'Close Split' : 'Split View',
             onPressed: _toggleSplitView,
@@ -311,8 +345,20 @@ class _PreviewScreenState extends State<PreviewScreen> {
     final url = _previewUrl;
     if (url == null || _isExporting) return;
     setState(() => _isExporting = true);
+    final remote =
+        format == HtmlRenderFormat.mp4 || format == HtmlRenderFormat.pptx;
     try {
       final viewport = _selectedDevice;
+      Map<String, String>? projectFiles;
+      String? digest;
+      if (remote) {
+        // The Mac worker cannot reach the phone-local preview server, so
+        // ship the actual project sources plus their canonical digest.
+        projectFiles =
+            await collectHtmlProjectFiles(Directory(widget.projectPath));
+        digest = computeFilesContentDigest(projectFiles);
+        _currentDigest = digest;
+      }
       final artifact = await provider.render(
         HtmlRenderRequest(
           sourceUrl: url,
@@ -321,6 +367,14 @@ class _PreviewScreenState extends State<PreviewScreen> {
           deviceScaleFactor: viewport.devicePixelRatio,
           format: format,
           suggestedName: 'mobilecode-preview',
+          timeout: remote
+              ? const Duration(minutes: 5)
+              : const Duration(seconds: 15),
+          inlineHtml: projectFiles?['index.html'],
+          projectFiles: projectFiles,
+          contentDigest: digest,
+          fps: remote ? _workerConfig.fps : null,
+          quality: remote ? _workerConfig.quality : null,
         ),
       );
       final documents = await getApplicationDocumentsDirectory();
@@ -330,6 +384,12 @@ class _PreviewScreenState extends State<PreviewScreen> {
         fileName:
             'mobilecode-preview-${DateTime.now().millisecondsSinceEpoch}.${format.extension}',
       );
+      if (remote && mounted) {
+        setState(() {
+          _lastRenderedArtifact = stored;
+          _lastRenderedDigest = stored.contentDigest ?? digest;
+        });
+      }
       await Share.shareXFiles(
         [XFile(stored.path, mimeType: stored.mimeType)],
         subject: 'MobileCode HTML ${format.id} preview',
@@ -339,6 +399,8 @@ class _PreviewScreenState extends State<PreviewScreen> {
           SnackBar(content: Text('${format.id.toUpperCase()} exported - ${stored.bytes} bytes')),
         );
       }
+    } on HtmlRenderException catch (error) {
+      if (mounted) _showRenderError(format, error);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -348,6 +410,117 @@ class _PreviewScreenState extends State<PreviewScreen> {
     } finally {
       if (mounted) setState(() => _isExporting = false);
     }
+  }
+
+  Future<void> _loadWorkerConfig() async {
+    try {
+      final config = await _workerConfigStore.load();
+      if (!mounted) return;
+      setState(() => _applyWorkerConfig(config));
+    } catch (error) {
+      debugPrint('[PreviewScreen] Render Worker config load failed: $error');
+    }
+  }
+
+  void _applyWorkerConfig(MotiRenderWorkerConfig config) {
+    _workerConfig = config;
+    // An injected provider (tests, custom hosts) always wins.
+    if (widget.videoRenderProvider == null) {
+      _videoRenderProvider = config.toProvider();
+    }
+  }
+
+  Future<void> _refreshProjectDigest() async {
+    if (_lastRenderedDigest == null) return;
+    try {
+      final digest =
+          await computeProjectContentDigest(Directory(widget.projectPath));
+      if (!mounted) return;
+      setState(() => _currentDigest = digest);
+    } catch (error) {
+      debugPrint('[PreviewScreen] Digest refresh failed: $error');
+    }
+  }
+
+  Future<void> _openWorkerConfigDialog() async {
+    final result = await showDialog<MotiRenderWorkerConfig>(
+      context: context,
+      builder: (_) => _RenderWorkerConfigDialog(initial: _workerConfig),
+    );
+    if (result == null || !mounted) return;
+    await _workerConfigStore.save(result);
+    if (!mounted) return;
+    setState(() => _applyWorkerConfig(result));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Render Worker settings saved')),
+    );
+  }
+
+  Widget _buildStaleBanner() {
+    final artifact = _lastRenderedArtifact;
+    return Material(
+      color: AppTheme.warning.withOpacity(0.16),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+        child: Row(children: [
+          const Icon(Icons.warning_amber_rounded,
+              size: 18, color: AppTheme.warning),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'HTML changed — previous MP4/render is stale, re-render needed'
+              '${artifact == null ? '' : ' (${artifact.format.id.toUpperCase()})'}',
+              style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.warning),
+            ),
+          ),
+          TextButton(
+            onPressed: _isExporting
+                ? null
+                : artifact?.format == HtmlRenderFormat.pptx
+                    ? _exportPptx
+                    : _exportVideo,
+            child: const Text('Re-render'),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  void _showRenderError(HtmlRenderFormat format, HtmlRenderException error) {
+    final label = format.id.toUpperCase();
+    final String text;
+    Color color = AppTheme.error;
+    if (error.errorKind == HtmlRenderErrorKind.authFailed) {
+      text = '$label export: the Render Worker rejected the access token. '
+          'Update it in Render Worker settings.';
+    } else if (error.isUnknownInfrastructure) {
+      color = AppTheme.warning;
+      text = '$label export could not reach the Render Worker. Your HTML was '
+          'not judged — check that the Mac worker and SSH tunnel '
+          '(127.0.0.1:8790) are running, then retry.';
+    } else {
+      final defects = error.defects.isEmpty
+          ? error.message
+          : error.defects.take(3).map((d) => '• ${d.summary}').join('\n');
+      text = '$label export found problems in the HTML:\n$defects';
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: color.withOpacity(0.92),
+        duration: const Duration(seconds: 8),
+        content: Text(text, style: const TextStyle(color: Colors.white)),
+        action: error.isUnknownInfrastructure
+            ? SnackBarAction(
+                label: 'Settings',
+                textColor: Colors.white,
+                onPressed: _openWorkerConfigDialog,
+              )
+            : null,
+      ),
+    );
   }
 
   Widget _buildDeviceMenu() {
@@ -460,7 +633,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
   Widget _buildPreviewContent() => WebViewPreview(
     key: ValueKey(_previewUrl),
     previewUrl: _previewUrl!,
-    reloadStream: widget.reloadStream ?? _previewService.onFileChange,
+    reloadStream: _reloadBroadcast,
     initialDevice: _selectedDevice,
   );
 
@@ -711,4 +884,219 @@ class _LoadingDotsState extends State<_LoadingDots>
           shape: BoxShape.circle),
     ))),
   );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Render Worker Settings Dialog
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _RenderWorkerConfigDialog extends StatefulWidget {
+  const _RenderWorkerConfigDialog({required this.initial});
+
+  final MotiRenderWorkerConfig initial;
+
+  @override
+  State<_RenderWorkerConfigDialog> createState() =>
+      _RenderWorkerConfigDialogState();
+}
+
+class _RenderWorkerConfigDialogState extends State<_RenderWorkerConfigDialog> {
+  late final TextEditingController _endpoint =
+      TextEditingController(text: widget.initial.endpointUrl);
+  late final TextEditingController _token =
+      TextEditingController(text: widget.initial.authToken);
+  late String _quality = widget.initial.quality;
+  late int _fps = widget.initial.fps;
+  late bool _useSshTunnel = widget.initial.useSshTunnel;
+  bool _obscureToken = true;
+  bool _testing = false;
+  String? _testResult;
+  bool _testOk = false;
+
+  MotiRenderWorkerConfig get _draft => MotiRenderWorkerConfig(
+        endpointUrl: _endpoint.text.trim(),
+        authToken: _token.text.trim(),
+        useSshTunnel: _useSshTunnel,
+        fps: _fps,
+        quality: _quality,
+      );
+
+  @override
+  void dispose() {
+    _endpoint.dispose();
+    _token.dispose();
+    super.dispose();
+  }
+
+  Future<void> _testConnection() async {
+    final draft = _draft;
+    if (!draft.hasValidEndpoint) {
+      setState(() {
+        _testOk = false;
+        _testResult = 'Enter a full http:// or https:// worker address.';
+      });
+      return;
+    }
+    setState(() {
+      _testing = true;
+      _testResult = null;
+    });
+    final health = await draft.toProvider().checkHealth();
+    if (!mounted) return;
+    setState(() {
+      _testing = false;
+      _testOk = health.ok;
+      _testResult = health.ok
+          ? 'Connected · ${health.availableRenderSlots}/'
+              '${health.renderConcurrency} render slots free'
+          : (health.error ?? 'Worker is not ready.');
+    });
+  }
+
+  Widget _label(String text) => Padding(
+        padding: const EdgeInsets.only(top: 14, bottom: 6),
+        child: Text(text,
+            style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.textSecondary)),
+      );
+
+  Widget _choices<T>(List<T> values, T selected, ValueChanged<T> onSelected,
+          String Function(T) label) =>
+      Wrap(
+        spacing: 8,
+        children: [
+          for (final value in values)
+            ChoiceChip(
+              label: Text(label(value)),
+              selected: value == selected,
+              onSelected: (_) => setState(() => onSelected(value)),
+            ),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Render Worker'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'MP4 and PPTX exports are rendered on your Mac. Keep the '
+                'worker running and connect this phone to it.',
+                style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+              ),
+              _label('Worker address'),
+              TextField(
+                controller: _endpoint,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  hintText: MotiRenderWorkerConfig.defaultEndpointUrl,
+                ),
+              ),
+              _label('Access token (optional)'),
+              TextField(
+                controller: _token,
+                obscureText: _obscureToken,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  hintText: 'Bearer token',
+                  suffixIcon: IconButton(
+                    tooltip: _obscureToken ? 'Show token' : 'Hide token',
+                    icon: Icon(_obscureToken
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined),
+                    onPressed: () =>
+                        setState(() => _obscureToken = !_obscureToken),
+                  ),
+                ),
+              ),
+              _label('Quality'),
+              _choices<String>(MotiRenderWorkerConfig.qualityOptions, _quality,
+                  (v) => _quality = v, (v) => v[0].toUpperCase() + v.substring(1)),
+              _label('Frame rate'),
+              _choices<int>(MotiRenderWorkerConfig.fpsOptions, _fps,
+                  (v) => _fps = v, (v) => '$v fps'),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _useSshTunnel,
+                onChanged: (v) => setState(() => _useSshTunnel = v),
+                title: const Text('Connect through SSH tunnel',
+                    style: TextStyle(fontSize: 14)),
+                subtitle: const Text(
+                  'Forward the Mac worker to 127.0.0.1:8790 on this phone '
+                  '(e.g. adb reverse tcp:8790 tcp:8790 or ssh -R). Loopback '
+                  'is allowed by Android network security.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(children: [
+                OutlinedButton.icon(
+                  onPressed: _testing ? null : _testConnection,
+                  icon: _testing
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.wifi_tethering, size: 16),
+                  label: const Text('Test Connection'),
+                ),
+              ]),
+              if (_testResult != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    _testResult!,
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        color: _testOk ? AppTheme.success : AppTheme.warning),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => setState(() {
+            _endpoint.text = MotiRenderWorkerConfig.defaultEndpointUrl;
+            _token.clear();
+            _quality = 'looks';
+            _fps = 30;
+            _useSshTunnel = true;
+            _testResult = null;
+          }),
+          child: const Text('Reset'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final draft = _draft;
+            if (!draft.hasValidEndpoint) {
+              setState(() {
+                _testOk = false;
+                _testResult = 'Enter a full http:// or https:// worker address.';
+              });
+              return;
+            }
+            Navigator.of(context).pop(draft);
+          },
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
 }

@@ -4,6 +4,9 @@ analyzer:
   exclude:
     - "**/*.g.dart"
     - "**/*.freezed.dart"
+    - build/**
+    - android/**
+    - ios/**
     # Legacy/experimental surfaces that are not compiled by the current
     # MobileCode APK entrypoint. They are quarantined so the active app,
     # CLI Hub, Linux Sandbox, and subscription surfaces can keep analyzer
