@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280, height=720">
+<title>Waves</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1280px; height: 720px; overflow: hidden; background: #14203a; }
+  #root { position: relative; width: 1280px; height: 720px; overflow: hidden; background: #14203a; }
+  #stage { display: block; width: 1280px; height: 720px; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="4" data-width="1280" data-height="720">
+  <canvas id="stage" width="1280" height="720"></canvas>
+</div>
+<script type="application/json" id="moti-timeline">
+{
+  "version": 1,
+  "unit": "second",
+  "fps": 30,
+  "duration": 4,
+  "width": 1280,
+  "height": 720,
+  "minShotSeconds": 0.8,
+  "shots": [
+    { "id": "rhythm", "title": "Find your rhythm", "subtitle": "Waves that move with every beat.", "accent": "#5ee7df", "start": 0, "end": 2 },
+    { "id": "yours", "title": "Make it yours", "subtitle": "Change the words, keep the flow.", "accent": "#b490ff", "start": 2, "end": 4 }
+  ]
+}
+</script>
+<script>
+(() => {
+  // Pure canvas scene: renderFrame(t) paints every pixel from t alone, so the same
+  // code drives HyperFrames seeks on the Mac and WebCodecs frame stepping on a phone.
+  const root = document.getElementById('root');
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const FONT = '"Helvetica Neue", Helvetica, Arial, system-ui, sans-serif';
+  const clamp01 = (x) => Math.min(1, Math.max(0, x));
+  const ease = (x) => 1 - Math.pow(1 - clamp01(x), 3);
+  const rgba = (hex, a) => {
+    const n = parseInt(String(hex).replace('#', '').padEnd(6, '0').slice(0, 6), 16) || 0;
+    return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+  };
+  let plan = JSON.parse(document.getElementById('moti-timeline').textContent);
+  const duration = Number(root.dataset.duration) || plan.duration;
+
+  const shotAt = (t) => {
+    const shots = plan.shots;
+    for (let i = 0; i < shots.length; i++) if (t < shots[i].end || i === shots.length - 1) return i;
+    return 0;
+  };
+  const waveY = (x, t, layer) => {
+    const k = layer + 1;
+    return H * (0.58 + layer * 0.07) +
+      Math.sin(x * 0.006 * k + t * (1.6 + layer * 0.5)) * (38 - layer * 6) +
+      Math.sin(x * 0.013 + t * 2.3 + layer) * 14;
+  };
+  const wrap = (text, maxWidth) => {
+    const lines = [];
+    let line = '';
+    for (const word of String(text || '').split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && ctx.measureText(next).width > maxWidth) { lines.push(line); line = word; } else line = next;
+    }
+    if (line) lines.push(line);
+    return lines;
+  };
+
+  function renderFrame(t) {
+    const index = shotAt(t);
+    const shot = plan.shots[index];
+    const last = index === plan.shots.length - 1;
+    const local = t - shot.start;
+    const span = Math.max(0.1, shot.end - shot.start);
+    const accent = shot.accent || '#5ee7df';
+    const out = last ? 1 : 1 - ease((local - (span - 0.3)) / 0.3);
+
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#14203a');
+    bg.addColorStop(1, '#1f3158');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+    const glow = ctx.createRadialGradient(W * (0.7 + 0.08 * Math.sin(t * 1.2)), H * 0.35, 0, W * 0.7, H * 0.35, W * 0.55);
+    glow.addColorStop(0, rgba(accent, 0.35));
+    glow.addColorStop(1, rgba(accent, 0));
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    for (let layer = 3; layer >= 0; layer--) {
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      for (let x = 0; x <= W; x += 16) ctx.lineTo(x, waveY(x, t, layer));
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      ctx.fillStyle = rgba(accent, 0.16 + (3 - layer) * 0.07);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 14; i++) {
+      const x = ((i * 97 + t * 120) % (W + 40)) - 20;
+      ctx.globalAlpha = 0.35 + 0.35 * Math.sin(t * 3 + i);
+      ctx.beginPath();
+      ctx.arc(x, waveY(x, t, i % 2) - 6, 4 + (i % 3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `800 84px ${FONT}`;
+    const lines = wrap(shot.title, 1000);
+    let shown = 0;
+    lines.forEach((line, row) => {
+      let x = 96;
+      for (const ch of line) {
+        const p = ease((local - 0.035 * shown) / 0.45);
+        ctx.globalAlpha = p * out;
+        ctx.fillStyle = '#f7f9ff';
+        ctx.fillText(ch, x, 230 + row * 92 + (1 - p) * 40 - (1 - out) * 30);
+        x += ctx.measureText(ch).width;
+        shown++;
+      }
+    });
+    const sub = ease((local - 0.4) / 0.5);
+    ctx.globalAlpha = sub * out;
+    ctx.font = `400 34px ${FONT}`;
+    ctx.fillStyle = '#c9d4ea';
+    ctx.fillText(shot.subtitle || '', 98, 230 + lines.length * 92 + 8 + (1 - sub) * 20);
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = 'rgba(255,255,255,.18)';
+    ctx.fillRect(96, H - 64, W - 192, 4);
+    ctx.fillStyle = accent;
+    ctx.fillRect(96, H - 64, (W - 192) * clamp01(t / duration), 4);
+  }
+
+  // HyperFrames timeline surface. Purely seek-driven: the renderer (or the Moti
+  // director shell) advances time through totalTime(); there is no wall clock here.
+  let time = 0, playing = false;
+  const timeline = {
+    pause() { playing = false; return timeline; },
+    play() { playing = true; return timeline; },
+    duration() { return duration; },
+    totalTime(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return time;
+      time = Math.min(duration, Math.max(0, value));
+      renderFrame(time);
+      return timeline;
+    },
+    time(value) { return timeline.totalTime(value); },
+    seek(value) { return timeline.totalTime(value); },
+    progress(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return duration ? time / duration : 0;
+      return timeline.totalTime(value * duration);
+    },
+    isActive() { return playing; },
+  };
+  window.__timelines = window.__timelines || {};
+  window.__timelines['main'] = timeline;
+  // Director bridge: the Moti director shell reads and live-edits the shot table.
+  window.__moti = {
+    kind: 'canvas',
+    canvas,
+    fps: Number(plan.fps) || 30,
+    width: W,
+    height: H,
+    renderFrame,
+    timeline: () => JSON.parse(JSON.stringify(plan)),
+    apply(next) {
+      if (!next || !Array.isArray(next.shots) || !next.shots.length) return false;
+      plan = JSON.parse(JSON.stringify(next));
+      renderFrame(time);
+      return true;
+    },
+  };
+  const initial = Number(new URLSearchParams(location.search).get('t'));
+  timeline.totalTime(Number.isFinite(initial) ? initial : 0);
+})();
+</script>
+</body>
+</html>

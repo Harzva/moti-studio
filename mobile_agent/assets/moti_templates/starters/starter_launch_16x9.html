@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080">
+<title>Lumen · Launch</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #151a26; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif; color: #f5f7fb; }
+  #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #151a26; --accent: #ff7a45; }
+  #bg { position: absolute; inset: 0; }
+  #grid { position: absolute; inset: 0; opacity: .55;
+    background-image: linear-gradient(rgba(255,255,255,.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.06) 1px, transparent 1px);
+    background-size: 96px 96px; }
+  #brand { position: absolute; left: 128px; top: 96px; display: flex; align-items: center; gap: 18px;
+    font-size: 34px; font-weight: 700; letter-spacing: .02em; }
+  #brand i { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); display: block; }
+  #copy { position: absolute; left: 128px; top: 330px; width: 1060px; }
+  #title { font-size: 128px; line-height: 1.02; font-weight: 800; letter-spacing: -.02em; }
+  #title .word { display: inline-block; will-change: transform, opacity; }
+  #subtitle { margin-top: 44px; font-size: 44px; line-height: 1.3; color: #c9d1de; max-width: 900px; }
+  #accent { position: absolute; right: 150px; top: 190px; width: 700px; height: 700px; overflow: visible; }
+  #counter { position: absolute; right: 128px; bottom: 92px; font-size: 28px; color: #aeb8c8;
+    font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+  #track { position: absolute; left: 128px; right: 360px; bottom: 104px; height: 4px; background: rgba(255,255,255,.14); }
+  #bar { height: 100%; width: 0; background: var(--accent); }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="6" data-width="1920" data-height="1080">
+  <div id="bg"></div>
+  <div id="grid"></div>
+  <div id="brand"><i></i><span>Lumen</span></div>
+  <svg id="accent" viewBox="-350 -350 700 700" aria-hidden="true">
+    <circle id="ring" r="290" fill="none" stroke="var(--accent)" stroke-width="10" stroke-linecap="round"></circle>
+    <circle r="210" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="2"></circle>
+    <rect id="square" x="-150" y="-150" width="300" height="300" rx="28" fill="none" stroke="#f5f7fb" stroke-width="6"></rect>
+    <circle id="orbit" r="22" fill="var(--accent)"></circle>
+  </svg>
+  <div id="copy"><h1 id="title"></h1><p id="subtitle"></p></div>
+  <div id="track"><div id="bar"></div></div>
+  <div id="counter"></div>
+</div>
+<script type="application/json" id="moti-timeline">
+{
+  "version": 1,
+  "unit": "second",
+  "fps": 30,
+  "duration": 6,
+  "width": 1920,
+  "height": 1080,
+  "minShotSeconds": 0.8,
+  "shots": [
+    { "id": "hook", "title": "Meet Lumen", "subtitle": "A desk lamp that follows your day.", "accent": "#ff7a45", "start": 0, "end": 2 },
+    { "id": "feature", "title": "Warm at night, bright by day", "subtitle": "Light shifts with you, all on its own.", "accent": "#7aa2ff", "start": 2, "end": 4 },
+    { "id": "close", "title": "Available now", "subtitle": "Free shipping on every order.", "accent": "#3ddc97", "start": 4, "end": 6 }
+  ]
+}
+</script>
+<script>
+(() => {
+  // Deterministic scene: every pixel is a pure function of time t (seconds).
+  const $ = (id) => document.getElementById(id);
+  const root = $('root'), titleEl = $('title'), subtitleEl = $('subtitle');
+  const clamp01 = (x) => Math.min(1, Math.max(0, x));
+  const ease = (x) => 1 - Math.pow(1 - clamp01(x), 3);
+  const rgba = (hex, a) => {
+    const n = parseInt(String(hex).replace('#', '').padEnd(6, '0').slice(0, 6), 16) || 0;
+    return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+  };
+  let plan = JSON.parse($('moti-timeline').textContent);
+  let duration = Number(root.dataset.duration) || plan.duration;
+  let builtKey = '';
+  let words = [];
+  const ringLength = 2 * Math.PI * 290;
+  $('ring').setAttribute('stroke-dasharray', String(ringLength));
+
+  const shotAt = (t) => {
+    const shots = plan.shots;
+    for (let i = 0; i < shots.length; i++) if (t < shots[i].end || i === shots.length - 1) return i;
+    return 0;
+  };
+  const buildTitle = (shot, index) => {
+    const key = `${index}|${shot.title}`;
+    if (key === builtKey) return;
+    builtKey = key;
+    titleEl.textContent = '';
+    words = String(shot.title || '').split(/\s+/).filter(Boolean).map((text) => {
+      const span = document.createElement('span');
+      span.className = 'word';
+      span.textContent = text;
+      titleEl.append(span, ' ');
+      return span;
+    });
+  };
+
+  function render(t) {
+    const index = shotAt(t);
+    const shot = plan.shots[index];
+    const last = index === plan.shots.length - 1;
+    const local = t - shot.start;
+    const span = Math.max(0.1, shot.end - shot.start);
+    const out = last ? 1 : 1 - ease((local - (span - 0.35)) / 0.35);
+    const accent = shot.accent || '#ff7a45';
+    root.style.setProperty('--accent', accent);
+    buildTitle(shot, index);
+    words.forEach((word, k) => {
+      const p = ease((local - 0.08 * k) / 0.6);
+      word.style.opacity = String(p * out);
+      word.style.transform = `translateY(${(1 - p) * 90 - (1 - out) * 40}px)`;
+    });
+    const sub = ease((local - 0.35) / 0.6);
+    subtitleEl.textContent = shot.subtitle || '';
+    subtitleEl.style.opacity = String(sub * out);
+    subtitleEl.style.transform = `translateY(${(1 - sub) * 30}px)`;
+    $('copy').style.transform = `scale(${1 + 0.03 * clamp01(local / span)})`;
+    $('bg').style.background = `radial-gradient(circle at ${62 + 10 * Math.sin(t * 0.9)}% ${42 + 8 * Math.cos(t * 0.7)}%, ` +
+      `${rgba(accent, 0.38)} 0%, rgba(21,26,38,0) 55%), linear-gradient(135deg, #151a26 0%, #1d2536 100%)`;
+    $('grid').style.backgroundPosition = `${t * 32}px ${t * 16}px`;
+    $('ring').setAttribute('stroke-dashoffset', String(ringLength * (1 - ease(local / Math.min(span, 1.4)))));
+    $('ring').setAttribute('transform', `rotate(${-90 + t * 24})`);
+    $('square').setAttribute('transform', `rotate(${t * 40}) scale(${0.85 + 0.15 * Math.sin(t * 2.1)})`);
+    const angle = t * 1.6;
+    $('orbit').setAttribute('cx', String(Math.cos(angle) * 290));
+    $('orbit').setAttribute('cy', String(Math.sin(angle) * 290));
+    $('bar').style.width = `${(clamp01(t / duration) * 100).toFixed(3)}%`;
+    $('counter').textContent = `${String(index + 1).padStart(2, '0')} / ${String(plan.shots.length).padStart(2, '0')}`;
+  }
+
+  // HyperFrames timeline surface. Purely seek-driven: the renderer (or the Moti
+  // director shell) advances time through totalTime(); there is no wall clock here.
+  let time = 0, playing = false;
+  const timeline = {
+    pause() { playing = false; return timeline; },
+    play() { playing = true; return timeline; },
+    duration() { return duration; },
+    totalTime(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return time;
+      time = Math.min(duration, Math.max(0, value));
+      render(time);
+      return timeline;
+    },
+    time(value) { return timeline.totalTime(value); },
+    seek(value) { return timeline.totalTime(value); },
+    progress(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return duration ? time / duration : 0;
+      return timeline.totalTime(value * duration);
+    },
+    isActive() { return playing; },
+  };
+  window.__timelines = window.__timelines || {};
+  window.__timelines['main'] = timeline;
+
+  // Director bridge: the Moti director shell reads and live-edits the shot table.
+  window.__moti = {
+    kind: 'dom',
+    timeline: () => JSON.parse(JSON.stringify(plan)),
+    apply(next) {
+      if (!next || !Array.isArray(next.shots) || !next.shots.length) return false;
+      plan = JSON.parse(JSON.stringify(next));
+      builtKey = '';
+      render(time);
+      return true;
+    },
+  };
+
+  const initial = Number(new URLSearchParams(location.search).get('t'));
+  timeline.totalTime(Number.isFinite(initial) ? initial : 0);
+})();
+</script>
+</body>
+</html>

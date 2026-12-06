@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Moti Director</title>
+<style>
+  :root {
+    --bg: #0f1218; --panel: #171b24; --line: #2a3140; --text: #eef1f6; --muted: #9aa4b5;
+    --brand: #7aa2ff; --warn: #ffb347; --ok: #3ddc97; --target-size: 32px;
+    color-scheme: dark;
+  }
+  @media (pointer: coarse) { :root { --target-size: 44px; } }
+  * { box-sizing: border-box; }
+  html { scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px)); }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    overflow-wrap: break-word; -webkit-tap-highlight-color: transparent; }
+  h1, h2 { margin: 0; text-wrap: balance; }
+  h1 { font-size: 17px; letter-spacing: .01em; }
+  h2 { font-size: 14px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  :where(button, select, input:not([type="color"])) { min-block-size: var(--target-size); font: inherit; color: inherit; }
+  button, select, input[type="text"], input[type="number"] {
+    border: 1px solid var(--line); background: #1e2430; border-radius: 10px; padding: 6px 12px; }
+  button { cursor: pointer; font-weight: 600; touch-action: manipulation; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #0b1020; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .shell { container: shell / inline-size; max-inline-size: 1400px; margin: 0 auto;
+    padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px))
+      max(16px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-block-end: 10px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: transparent; padding-inline: 12px; }
+  .seg button[aria-pressed="true"] { background: var(--brand); color: #0b1020; }
+  .layout { display: grid; gap: 12px; }
+  @container shell (inline-size > 900px) { .layout { grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); align-items: start; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .stage { position: relative; inline-size: 100%; aspect-ratio: var(--ar, 16 / 9); max-block-size: 70dvh; margin-inline: auto;
+    background: #07090d; border-radius: 10px; overflow: hidden; }
+  .stage iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: #000; pointer-events: none; }
+  .stage .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); padding: 16px; text-align: center; }
+  .stage .empty[hidden] { display: none; }
+  .transport { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: 10px; }
+  .transport output { font-variant-numeric: tabular-nums; min-inline-size: 7.5ch; text-align: end; color: var(--muted); }
+  input[type="range"] {
+    --slider-track-size: 6px; --slider-thumb-size: 22px; --slider-fill-color: var(--brand); --slider-track-color: #2f3747;
+    --attr-min: 0; --attr-max: 6; --control-value: 0;
+    --slider-progress: calc((var(--control-value) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)) * 100%);
+    appearance: none; flex: 1 1 100%; inline-size: 100%; block-size: var(--target-size); margin: 0; padding: 0;
+    border: 0; background: transparent; cursor: pointer; touch-action: pan-y; }
+  input[type="range"]::-webkit-slider-runnable-track { block-size: var(--slider-track-size); border-radius: 999px;
+    background: linear-gradient(to right, var(--slider-fill-color) var(--slider-progress), var(--slider-track-color) var(--slider-progress)); }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; inline-size: var(--slider-thumb-size);
+    block-size: var(--slider-thumb-size); margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+    border: 0; border-radius: 50%; background: #fff; }
+  input[type="range"]::-moz-range-track { block-size: var(--slider-track-size); border-radius: 999px; background: var(--slider-track-color); }
+  input[type="range"]::-moz-range-progress { block-size: var(--slider-track-size); border-radius: 999px; background: var(--slider-fill-color); }
+  input[type="range"]::-moz-range-thumb { inline-size: var(--slider-thumb-size); block-size: var(--slider-thumb-size); border: 0;
+    border-radius: 50%; background: #fff; }
+  input[type="range"]:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; }
+  .grow { flex: 1 1 auto; }
+  .shots { display: grid; gap: 10px; margin-block: 10px; }
+  fieldset.shot { border: 1px solid var(--line); border-radius: 12px; margin: 0; padding: 10px; display: grid; gap: 8px;
+    grid-template-columns: 1fr 1fr; }
+  fieldset.shot.active { border-color: var(--brand); }
+  fieldset.shot legend { padding: 0 6px; font-weight: 700; font-size: 13px; color: var(--muted); }
+  fieldset.shot label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); min-inline-size: 0; }
+  fieldset.shot label.wide { grid-column: 1 / -1; }
+  fieldset.shot input { inline-size: 100%; min-inline-size: 0; }
+  input[type="color"] { inline-size: 100%; block-size: var(--target-size); padding: 2px; border: 1px solid var(--line);
+    border-radius: 10px; background: #1e2430; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .issues { margin: 8px 0 0; padding-inline-start: 18px; color: var(--warn); font-size: 13px; }
+  .issues:empty { display: none; }
+  #status { display: block; margin-block-start: 10px; min-block-size: 1.4em; color: var(--muted); font-size: 13px; }
+  #status[data-tone="ok"] { color: var(--ok); }
+  #status[data-tone="warn"] { color: var(--warn); }
+  progress { inline-size: 100%; block-size: 8px; accent-color: var(--brand); }
+  progress[hidden] { display: none; }
+  .hint { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<main class="shell">
+  <header>
+    <h1>Moti Director</h1>
+    <div class="seg" role="group" aria-label="Stage aspect ratio">
+      <button type="button" data-aspect="16:9" aria-pressed="true">16:9</button>
+      <button type="button" data-aspect="9:16" aria-pressed="false">9:16</button>
+      <button type="button" data-aspect="1:1" aria-pressed="false">1:1</button>
+    </div>
+  </header>
+  <div class="layout">
+    <section class="panel" aria-labelledby="stage-heading">
+      <h2 id="stage-heading">Preview</h2>
+      <div class="stage" id="stage">
+        <iframe id="frame" title="Composition preview" tabindex="-1"></iframe>
+        <div class="empty" id="stage-empty">Loading composition…</div>
+      </div>
+      <div class="transport">
+        <button type="button" id="play" class="primary" aria-label="Play">Play</button>
+        <button type="button" id="replay">Replay</button>
+        <span class="grow"></span>
+        <output id="readout" for="scrub" aria-live="off">0.0 / 0.0s</output>
+        <input type="range" id="scrub" min="0" max="6" step="0.01" value="0" aria-label="Playhead">
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="shots-heading">
+      <h2 id="shots-heading">Shots</h2>
+      <div class="shots" id="shots"></div>
+      <ul class="issues" id="issues" aria-live="polite"></ul>
+      <div class="actions">
+        <button type="button" id="autofix" class="primary">Auto-Fix Timeline</button>
+        <button type="button" id="export-json">Export Timeline.json</button>
+        <button type="button" id="export-draft">Export Draft Video (720p)</button>
+      </div>
+      <progress id="draft-progress" max="1" value="0" hidden></progress>
+      <output id="status" role="status"></output>
+      <p class="hint">Edits update the preview instantly. Times are in seconds from the start of the video.</p>
+    </section>
+  </div>
+</main>
+<script src="timeline_solver.js"></script>
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const frame = $('frame'), stage = $('stage'), scrub = $('scrub'), readout = $('readout'), playBtn = $('play');
+  const statusEl = $('status');
+  const RENDER_WORKER_HINT = 'Use Mac Moti Render Worker for full 1080p DOM/CSS MP4 export.';
+  const ASPECTS = { '16:9': '16 / 9', '9:16': '9 / 16', '1:1': '1 / 1' };
+  const state = { win: null, tl: null, plan: null, duration: 0, fps: 30, width: 1920, height: 1080,
+    time: 0, playing: false, origin: 0, raf: 0, exporting: false };
+
+  const setStatus = (text, tone = '') => { statusEl.value = text; statusEl.dataset.tone = tone; };
+  // Optional Flutter bridge: webview_flutter JavaScriptChannel named "MotiDirector".
+  const post = (type, payload = {}) => {
+    try { if (window.MotiDirector) window.MotiDirector.postMessage(JSON.stringify({ type, ...payload })); } catch (_) { /* optional */ }
+  };
+
+  function setAspect(key) {
+    if (!ASPECTS[key]) return;
+    stage.style.setProperty('--ar', ASPECTS[key]);
+    document.querySelectorAll('[data-aspect]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.aspect === key)));
+    fit();
+  }
+  function fit() {
+    const box = stage.getBoundingClientRect();
+    const scale = Math.min(box.width / state.width, box.height / state.height) || 0;
+    frame.style.width = `${state.width}px`;
+    frame.style.height = `${state.height}px`;
+    frame.style.transform = `translate(${(box.width - state.width * scale) / 2}px, ${(box.height - state.height * scale) / 2}px) scale(${scale})`;
+  }
+
+  function paint(t) {
+    state.time = Math.min(state.duration, Math.max(0, Number(t) || 0));
+    try { if (state.tl) state.tl.totalTime(state.time, true); } catch (error) { setStatus(`Preview error: ${error.message}`, 'warn'); }
+    scrub.value = String(state.time);
+    scrub.style.setProperty('--control-value', scrub.value);
+    readout.value = `${state.time.toFixed(1)} / ${state.duration.toFixed(1)}s`;
+    scrub.setAttribute('aria-valuetext', readout.value);
+    highlightActive();
+  }
+  function tick(now) {
+    if (!state.playing) return;
+    const t = (now - state.origin) / 1000;
+    if (t >= state.duration) { paint(state.duration); stop(); return; }
+    paint(t);
+    state.raf = requestAnimationFrame(tick);
+  }
+  function play() {
+    if (!state.tl || state.exporting) return;
+    if (state.time >= state.duration - 1e-3) state.time = 0;
+    state.playing = true;
+    state.origin = performance.now() - state.time * 1000;
+    playBtn.textContent = 'Pause';
+    playBtn.setAttribute('aria-label', 'Pause');
+    state.raf = requestAnimationFrame(tick);
+  }
+  function stop() {
+    state.playing = false;
+    cancelAnimationFrame(state.raf);
+    playBtn.textContent = 'Play';
+    playBtn.setAttribute('aria-label', 'Play');
+  }
+
+  playBtn.addEventListener('click', () => (state.playing ? stop() : play()));
+  $('replay').addEventListener('click', () => { stop(); paint(0); play(); });
+  scrub.addEventListener('input', () => {
+    const t = Number(scrub.value);
+    if (state.playing) state.origin = performance.now() - t * 1000;
+    paint(t);
+  });
+  document.querySelectorAll('[data-aspect]').forEach((b) => b.addEventListener('click', () => setAspect(b.dataset.aspect)));
+  new ResizeObserver(fit).observe(stage);
+
+  function fail(message) {
+    const empty = $('stage-empty');
+    empty.hidden = false;
+    empty.textContent = message;
+    setStatus(message, 'warn');
+  }
+  function onFrameLoad() {
+    let win;
+    try { win = frame.contentWindow; void win.document.body; } catch (_) {
+      fail('Open this page from the same folder as your composition so the preview can be controlled.');
+      return;
+    }
+    const tl = win.__timelines && win.__timelines.main;
+    if (!tl || typeof tl.totalTime !== 'function') { fail('This composition does not expose window.__timelines["main"].'); return; }
+    const root = win.document.querySelector('[data-composition-id="main"]') || win.document.querySelector('[data-composition-id]');
+    state.width = Number(root && root.dataset.width) || 1920;
+    state.height = Number(root && root.dataset.height) || 1080;
+    state.duration = Number(root && root.dataset.duration) || Number(tl.duration && tl.duration()) || 6;
+    state.win = win;
+    state.tl = tl;
+    scrub.max = String(state.duration);
+    scrub.style.setProperty('--attr-max', scrub.max);
+    const ratio = state.width / state.height;
+    setAspect(params.get('aspect') || (ratio > 1.2 ? '16:9' : ratio < 0.8 ? '9:16' : '1:1'));
+    $('stage-empty').hidden = true;
+    loadPlan().then(() => {
+      paint(Number(params.get('t')) || 0);
+      setStatus('Ready.');
+      post('ready', { duration: state.duration, width: state.width, height: state.height });
+    });
+  }
+
+  async function loadPlan() {
+    let plan = null;
+    try { plan = state.win.__moti && state.win.__moti.timeline ? state.win.__moti.timeline() : null; } catch (_) { plan = null; }
+    if (!plan) {
+      try { const res = await fetch('Timeline.json', { cache: 'no-store' }); if (res.ok) plan = await res.json(); } catch (_) { plan = null; }
+    }
+    if (!plan || !Array.isArray(plan.shots) || !plan.shots.length) {
+      plan = { version: 1, shots: [{ id: 'shot-1', title: '', subtitle: '', accent: '#7aa2ff', start: 0, end: state.duration }] };
+    }
+    plan.unit = plan.unit || 'second';
+    plan.fps = Number(plan.fps) || 30;
+    plan.duration = state.duration;
+    state.fps = plan.fps;
+    state.plan = plan;
+    scrub.step = String(Math.max(0.01, 1 / state.fps / 2));
+    renderEditor();
+    validate();
+  }
+
+  const solver = () => window.MotiTimelineSolver;
+  const solverOptions = () => ({ unit: 'second', fps: state.fps, duration: state.duration });
+  const ISSUE_TEXT = {
+    OVERLAP: 'overlaps the previous shot', GAP: 'leaves a gap after the previous shot', OUT_OF_BOUNDS: 'runs past the video length',
+    SHOT_SPAN: 'is too short or too long', OFF_GRID: 'does not land on a whole frame', MISSING_TIME: 'needs a start and an end time',
+  };
+  function describe(code) {
+    const [kind, n] = String(code).split(' ');
+    if (kind === 'FIRST_START') return 'The first shot should start at 0.0s.';
+    if (kind === 'FINAL_FRAME') return `The last shot should end at ${state.duration.toFixed(1)}s.`;
+    if (kind === 'NO_FEASIBLE_TIMELINE') return 'These shots cannot fit the video length.';
+    if (kind === 'MIN_DURATIONS_EXCEED_TOTAL') return 'Remove a shot or allow shorter shots, then try again.';
+    if (kind === 'MAX_DURATIONS_BELOW_TOTAL') return 'Add a shot or allow longer shots, then try again.';
+    if (ISSUE_TEXT[kind]) return `Shot ${n} ${ISSUE_TEXT[kind]}.`;
+    return String(code);
+  }
+  function validate() {
+    const list = $('issues');
+    list.textContent = '';
+    const s = solver();
+    const errors = s ? s.validateMotionTimeline(state.plan, solverOptions()).errors : ['Timeline tools did not load.'];
+    for (const code of errors) {
+      const li = document.createElement('li');
+      li.textContent = describe(code);
+      list.append(li);
+    }
+    return errors;
+  }
+
+  function renderEditor() {
+    const host = $('shots');
+    host.textContent = '';
+    state.plan.shots.forEach((shot, i) => {
+      const fs = document.createElement('fieldset');
+      fs.className = 'shot';
+      fs.dataset.index = String(i);
+      fs.innerHTML = '<legend></legend>' +
+        '<label class="wide">Title<input type="text" data-field="title" autocomplete="off"></label>' +
+        '<label class="wide">Subtitle<input type="text" data-field="subtitle" autocomplete="off"></label>' +
+        '<label>Start (s)<input type="number" data-field="start" step="0.1" min="0" inputmode="decimal"></label>' +
+        '<label>End (s)<input type="number" data-field="end" step="0.1" min="0" inputmode="decimal"></label>' +
+        '<label class="wide">Accent color<input type="color" data-field="accent"></label>';
+      fs.querySelector('legend').textContent = `Shot ${i + 1}`;
+      fs.querySelectorAll('input[data-field]').forEach((input) => {
+        const value = shot[input.dataset.field];
+        if (input.type === 'color') input.value = /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#7aa2ff';
+        else input.value = value == null ? '' : String(value);
+      });
+      host.append(fs);
+    });
+    highlightActive();
+  }
+  function highlightActive() {
+    if (!state.plan) return;
+    const shots = state.plan.shots;
+    let active = shots.findIndex((s) => state.time >= s.start && state.time < s.end);
+    if (active < 0 && shots.length) active = state.time >= shots[shots.length - 1].start ? shots.length - 1 : 0;
+    document.querySelectorAll('fieldset.shot').forEach((fs) => fs.classList.toggle('active', Number(fs.dataset.index) === active));
+  }
+  function applyPlan() {
+    try { if (state.win && state.win.__moti && state.win.__moti.apply) state.win.__moti.apply(state.plan); } catch (_) { /* preview only */ }
+    paint(state.time);
+  }
+
+  $('shots').addEventListener('input', (event) => {
+    const input = event.target.closest('input[data-field]');
+    if (!input || !state.plan) return;
+    const index = Number(input.closest('fieldset').dataset.index);
+    const shot = state.plan.shots[index];
+    const field = input.dataset.field;
+    if (field === 'start' || field === 'end') {
+      const value = parseFloat(input.value);
+      if (!Number.isFinite(value)) return;
+      shot[field] = Math.round(value * 1000) / 1000;
+    } else {
+      shot[field] = input.value;
+    }
+    if (!state.playing) {
+      const inside = state.time >= shot.start && state.time < shot.end;
+      if (field === 'start') state.time = shot.start;
+      else if (field === 'end') state.time = Math.max(shot.start, shot.end - 0.05);
+      else if (!inside) state.time = Math.min(shot.end, shot.start + Math.min(1, (shot.end - shot.start) / 2));
+    }
+    applyPlan();
+    validate();
+  });
+
+  $('autofix').addEventListener('click', () => {
+    const s = solver();
+    if (!s || !state.plan) { setStatus('Timeline tools did not load. Keep timeline_solver.js next to this page.', 'warn'); return; }
+    const result = s.repairMotionTimeline(state.plan, solverOptions());
+    if (!result.accepted) { setStatus((result.errors || []).map(describe).join(' '), 'warn'); return; }
+    if (!result.edits.length) { setStatus('Timeline is already clean.', 'ok'); return; }
+    state.plan = result.plan;
+    renderEditor();
+    applyPlan();
+    validate();
+    const count = result.edits.length;
+    setStatus(`Fixed ${count} shot${count === 1 ? '' : 's'} in ${result.elapsedMs.toFixed(1)} ms. Titles, colors and copy were kept.`, 'ok');
+    post('timeline', { plan: state.plan, edits: result.edits, creativePreserved: result.creativePreserved });
+  });
+
+  function download(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+  $('export-json').addEventListener('click', () => {
+    if (!state.plan) return;
+    download(new Blob([`${JSON.stringify(state.plan, null, 2)}\n`], { type: 'application/json' }), 'Timeline.json');
+    post('timeline', { plan: state.plan });
+    const issues = validate().length;
+    setStatus(issues ? 'Saved Timeline.json. Some shots still need fixing.' : 'Saved Timeline.json.', issues ? 'warn' : 'ok');
+  });
+
+  // ---- Minimal MP4 (ISO BMFF) muxer for one constant-rate H.264 track ----
+  const u8 = (...values) => new Uint8Array(values);
+  const u16 = (n) => u8(n >> 8 & 255, n & 255);
+  const u32 = (n) => u8(n >>> 24 & 255, n >>> 16 & 255, n >>> 8 & 255, n & 255);
+  const ascii = (text) => new Uint8Array([...text].map((c) => c.charCodeAt(0)));
+  const zeros = (n) => new Uint8Array(n);
+  const concat = (parts) => {
+    const out = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0));
+    let offset = 0;
+    for (const p of parts) { out.set(p, offset); offset += p.length; }
+    return out;
+  };
+  const box = (type, ...parts) => { const body = concat(parts); return concat([u32(body.length + 8), ascii(type), body]); };
+  const fullBox = (type, version, flags, ...parts) => box(type, u8(version, flags >> 16 & 255, flags >> 8 & 255, flags & 255), ...parts);
+  const MATRIX = concat([u32(0x00010000), u32(0), u32(0), u32(0), u32(0x00010000), u32(0), u32(0), u32(0), u32(0x40000000)]);
+
+  function muxMp4({ samples, avcC, width, height, fps }) {
+    const timescale = Math.round(fps) * 1000, delta = 1000, count = samples.length;
+    const mediaDuration = count * delta, movieDuration = Math.round(count / fps * 1000);
+    const ftyp = box('ftyp', ascii('isom'), u32(512), ascii('isom'), ascii('iso2'), ascii('avc1'), ascii('mp41'));
+    const mdat = box('mdat', ...samples.map((s) => s.data));
+    const chunkOffset = ftyp.length + 8;
+    const avc1 = box('avc1', zeros(6), u16(1), zeros(16), u16(width), u16(height), u32(0x00480000), u32(0x00480000),
+      u32(0), u16(1), zeros(32), u16(0x0018), u16(0xffff), box('avcC', avcC));
+    const keys = samples.map((s, i) => (s.key ? i + 1 : 0)).filter(Boolean);
+    const stbl = box('stbl', fullBox('stsd', 0, 0, u32(1), avc1), fullBox('stts', 0, 0, u32(1), u32(count), u32(delta)),
+      fullBox('stss', 0, 0, u32(keys.length), ...keys.map(u32)), fullBox('stsc', 0, 0, u32(1), u32(1), u32(count), u32(1)),
+      fullBox('stsz', 0, 0, u32(0), u32(count), ...samples.map((s) => u32(s.data.length))), fullBox('stco', 0, 0, u32(1), u32(chunkOffset)));
+    const minf = box('minf', fullBox('vmhd', 0, 1, zeros(8)), box('dinf', fullBox('dref', 0, 0, u32(1), fullBox('url ', 0, 1))), stbl);
+    const mdia = box('mdia', fullBox('mdhd', 0, 0, u32(0), u32(0), u32(timescale), u32(mediaDuration), u16(0x55c4), u16(0)),
+      fullBox('hdlr', 0, 0, u32(0), ascii('vide'), zeros(12), ascii('VideoHandler'), u8(0)), minf);
+    const tkhd = fullBox('tkhd', 0, 3, u32(0), u32(0), u32(1), u32(0), u32(movieDuration), zeros(8), u16(0), u16(0), u16(0), u16(0),
+      MATRIX, u32(width << 16), u32(height << 16));
+    const mvhd = fullBox('mvhd', 0, 0, u32(0), u32(0), u32(1000), u32(movieDuration), u32(0x00010000), u16(0x0100), zeros(10),
+      MATRIX, zeros(24), u32(2));
+    return new Blob([ftyp, mdat, box('moov', mvhd, box('trak', tkhd, mdia))], { type: 'video/mp4' });
+  }
+
+  // ---- Canvas 720p draft export: deterministic frame stepping + WebCodecs (never MediaRecorder) ----
+  function canvasSource() {
+    if (!state.win) return null;
+    const moti = state.win.__moti;
+    if (moti && moti.kind && moti.kind !== 'canvas') return null;
+    const canvas = (moti && moti.canvas) || state.win.document.getElementById('stage');
+    if (!canvas || canvas.tagName !== 'CANVAS') return null;
+    if (!moti) {
+      const root = state.win.document.querySelector('[data-composition-id]');
+      if (root && [...root.children].some((child) => child !== canvas)) return null; // DOM layers would be lost
+    }
+    return canvas;
+  }
+  const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+  const bytesOf = (d) => (d instanceof ArrayBuffer ? new Uint8Array(d.slice(0)) : new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)));
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const setBusy = (busy) => ['play', 'replay', 'autofix', 'export-json', 'export-draft'].forEach((id) => { $(id).disabled = busy; });
+
+  async function exportDraft() {
+    if (state.exporting || !state.tl) return;
+    if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
+      setStatus(`This device's web view cannot encode video yet. ${RENDER_WORKER_HINT}`, 'warn');
+      post('draftUnavailable', { reason: 'webcodecs_unsupported' });
+      return;
+    }
+    const source = canvasSource();
+    if (!source) {
+      setStatus(`This scene is built from page elements (DOM/CSS), so a phone draft cannot capture it. ${RENDER_WORKER_HINT}`, 'warn');
+      post('draftUnavailable', { reason: 'dom_scene' });
+      return;
+    }
+    const fps = Math.min(30, Math.max(1, Math.round(state.fps)));
+    const duration = Math.min(30, state.duration);
+    const scale = Math.min(1, 1280 / Math.max(source.width, source.height), 720 / Math.min(source.width, source.height));
+    const width = even(source.width * scale), height = even(source.height * scale);
+    const config = { codec: 'avc1.42001f', width, height, bitrate: 5_000_000, framerate: fps, avc: { format: 'avc' } };
+    try {
+      const support = await VideoEncoder.isConfigSupported(config);
+      if (!support || !support.supported) throw new Error('unsupported');
+    } catch (_) {
+      setStatus(`H.264 draft encoding is not available in this web view. ${RENDER_WORKER_HINT}`, 'warn');
+      post('draftUnavailable', { reason: 'codec_unsupported' });
+      return;
+    }
+
+    stop();
+    state.exporting = true;
+    setBusy(true);
+    const progress = $('draft-progress');
+    progress.hidden = false;
+    progress.value = 0;
+    const resumeAt = state.time;
+    const samples = [];
+    let avcC = null, failure = null;
+    const encoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        samples.push({ data, key: chunk.type === 'key', timestamp: chunk.timestamp });
+        if (!avcC && meta && meta.decoderConfig && meta.decoderConfig.description) avcC = bytesOf(meta.decoderConfig.description);
+      },
+      error: (error) => { failure = error; },
+    });
+    const surface = document.createElement('canvas');
+    surface.width = width;
+    surface.height = height;
+    const ctx = surface.getContext('2d');
+    const total = Math.max(1, Math.round(duration * fps));
+    try {
+      encoder.configure(config);
+      for (let i = 0; i < total; i++) {
+        if (failure) throw failure;
+        state.tl.totalTime(i / fps, true); // the canvas repaints synchronously for this exact time
+        ctx.drawImage(source, 0, 0, width, height);
+        const videoFrame = new VideoFrame(surface, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
+        encoder.encode(videoFrame, { keyFrame: i % (fps * 2) === 0 });
+        videoFrame.close();
+        while (encoder.encodeQueueSize > 6) await pause(4);
+        if (i % 5 === 0) {
+          progress.value = i / total;
+          setStatus(`Encoding draft… ${Math.round((i / total) * 100)}%`);
+          await pause(0);
+        }
+      }
+      await encoder.flush();
+      if (failure) throw failure;
+      if (!avcC || !samples.length) throw new Error('the encoder returned no H.264 stream');
+      samples.sort((a, b) => a.timestamp - b.timestamp);
+      const blob = muxMp4({ samples, avcC, width, height, fps });
+      progress.value = 1;
+      download(blob, `draft-${Math.min(width, height)}p.mp4`);
+      const clipped = state.duration > 30 ? ' (first 30 seconds)' : '';
+      setStatus(`Draft saved: ${width}×${height}, ${duration.toFixed(1)}s${clipped}, ${(blob.size / 1048576).toFixed(1)} MB. ` +
+        'For the final 1080p video, use the Mac Moti Render Worker.', 'ok');
+      post('draftReady', { width, height, fps, frames: total, bytes: blob.size });
+    } catch (error) {
+      setStatus(`Draft export stopped: ${(error && error.message) || error}. ${RENDER_WORKER_HINT}`, 'warn');
+      post('draftFailed', { message: String((error && error.message) || error) });
+    } finally {
+      try { if (encoder.state !== 'closed') encoder.close(); } catch (_) { /* already closed */ }
+      state.exporting = false;
+      setBusy(false);
+      progress.hidden = true;
+      paint(resumeAt);
+    }
+  }
+  $('export-draft').addEventListener('click', exportDraft);
+
+  // Test hook for automated QA (read-only snapshot of the shell state).
+  window.__motiDirector = { state, paint, muxMp4, exportDraft, canvasSource };
+  frame.addEventListener('load', onFrameLoad);
+  frame.src = params.get('src') || 'index.html';
+})();
+</script>
+</body>
+</html>
