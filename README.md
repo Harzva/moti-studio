@@ -11,10 +11,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Harzva/moti-studio/actions/workflows/mobile-runtime-ci.yml"><img alt="Mobile Runtime CI" src="https://github.com/Harzva/moti-studio/actions/workflows/mobile-runtime-ci.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/Harzva/moti-studio/actions/workflows/mobile-app-release.yml"><img alt="Mobile App Release" src="https://github.com/Harzva/moti-studio/actions/workflows/mobile-app-release.yml/badge.svg"></a>
-  <a href="https://github.com/Harzva/moti-studio/actions/workflows/android-apk.yml"><img alt="Android APK" src="https://github.com/Harzva/moti-studio/actions/workflows/android-apk.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/Harzva/moti-studio/actions/workflows/android-app-test.yml"><img alt="Android Smoke" src="https://github.com/Harzva/moti-studio/actions/workflows/android-app-test.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Harzva/moti/actions/workflows/mobile-runtime-ci.yml"><img alt="Mobile Runtime CI" src="https://github.com/Harzva/moti/actions/workflows/mobile-runtime-ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Harzva/moti/actions/workflows/mobile-app-release.yml"><img alt="Mobile App Release" src="https://github.com/Harzva/moti/actions/workflows/mobile-app-release.yml/badge.svg"></a>
+  <a href="https://github.com/Harzva/moti/actions/workflows/android-apk.yml"><img alt="Android APK" src="https://github.com/Harzva/moti/actions/workflows/android-apk.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Harzva/moti/actions/workflows/android-app-test.yml"><img alt="Android Smoke" src="https://github.com/Harzva/moti/actions/workflows/android-app-test.yml/badge.svg?branch=main"></a>
   <img alt="Version" src="https://img.shields.io/badge/version-v0.2.0-2555FF">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20Flutter-0B9B7E">
 </p>
@@ -28,7 +28,7 @@
   ·
   <a href="https://harzva.github.io/mobilecode/mobilecode-principle-video.html">HTML Principle Video</a>
   ·
-  <a href="https://github.com/Harzva/moti-studio/releases/tag/v0.2.0">Download v0.2.0 app</a>
+  <a href="https://github.com/Harzva/moti/releases/tag/v0.2.0">Download v0.2.0 app</a>
   ·
   <a href="https://github.com/Harzva/mobilecode">Upstream MobileCode</a>
 </p>
