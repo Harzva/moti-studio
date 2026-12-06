@@ -657,15 +657,15 @@ class HtmlWorkerRenderProvider implements HtmlRenderProvider {
       httpRequest.headers
           .set(HttpHeaders.authorizationHeader, 'Bearer $authToken');
     }
-    httpRequest.add(
-      utf8.encode(
-        jsonEncode({
-          'protocolVersion': motiHtmlRenderProtocolVersion,
-          'engine': engine,
-          'request': _requestArguments(request),
-        }),
-      ),
+    final bodyBytes = utf8.encode(
+      jsonEncode({
+        'protocolVersion': motiHtmlRenderProtocolVersion,
+        'engine': engine,
+        'request': _requestArguments(request),
+      }),
     );
+    httpRequest.contentLength = bodyBytes.length;
+    httpRequest.add(bodyBytes);
     final response = await httpRequest.close().timeout(timeout);
     final body = await utf8.decoder.bind(response).join().timeout(timeout);
     final payload = _tryDecodeObject(body);

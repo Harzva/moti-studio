@@ -11,9 +11,11 @@ through the actual HyperFrames 0.9.61 CLI (skipped only if it is absent or
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -573,6 +575,88 @@ class HttpServerTest(WorkerTestCase, ServerMixin):
                                     token="s3cret")
         self.assertEqual(status, 200, body)
         self.assertEqual(self.http(json.loads(body)["artifactUrl"])[0], 401)
+
+    @staticmethod
+    def _send_raw_chunked_post(host: str, port: int, raw_chunks: list[bytes],
+                               path: str = "/v1/render/html",
+                               extra_headers: Optional[Dict[str, str]] = None) -> Tuple[int, Dict[str, Any]]:
+        header_lines = [
+            f"POST {path} HTTP/1.1",
+            f"Host: {host}:{port}",
+            "Content-Type: application/json",
+            "Transfer-Encoding: chunked",
+            "Connection: close",
+        ]
+        for key, value in (extra_headers or {}).items():
+            header_lines.append(f"{key}: {value}")
+        wire = ("\r\n".join(header_lines) + "\r\n\r\n").encode("ascii") + b"".join(raw_chunks)
+        with socket.create_connection((host, port), timeout=120) as sock:
+            sock.sendall(wire)
+            response = http.client.HTTPResponse(sock)
+            response.begin()
+            body = response.read()
+            return response.status, json.loads(body.decode("utf-8"))
+
+    def test_chunked_post_accepted_over_raw_http11_socket(self) -> None:
+        worker = self.make_worker()
+        base = self.start_server(worker)
+        host, port_s = base.removeprefix("http://").split(":")
+        port = int(port_s)
+        files = {"index.html": composition_html(), "notes.txt": "Moti 动画 ✨"}
+        raw_json = json.dumps(
+            payload({"projectFiles": files, "contentDigest": digest_of(files)}),
+            ensure_ascii=False,
+        ).encode("utf-8")
+        # Split across multiple chunks, including mid-UTF-8 byte boundaries and a chunk extension.
+        split1 = 17
+        split2 = raw_json.index("动画".encode("utf-8")) + 1
+        parts = [raw_json[:split1], raw_json[split1:split2], raw_json[split2:]]
+        framed = [
+            f"{len(parts[0]):x};ext=demo\r\n".encode("ascii") + parts[0] + b"\r\n",
+            f"{len(parts[1]):X}\r\n".encode("ascii") + parts[1] + b"\r\n",
+            f"{len(parts[2]):x}\r\n".encode("ascii") + parts[2] + b"\r\n",
+            b"0\r\nX-Trailer: ok\r\n\r\n",
+        ]
+        status, result = self._send_raw_chunked_post(host, port, framed)
+        self.assertEqual(status, 200, result)
+        self.assertTrue(result["success"])
+        self.assertEqual(result["contentDigest"], digest_of(files))
+        self.assertTrue(result["verifiedCurrentRender"])
+        status, video, ctype = self.http(result["artifactUrl"])
+        self.assertEqual((status, ctype, len(video)), (200, "video/mp4", result["bytes"]))
+
+    def test_chunked_post_enforces_max_body_bytes_and_rejects_empty_or_malformed(self) -> None:
+        worker = self.make_worker()
+        worker.max_body_bytes = 256
+        base = self.start_server(worker)
+        host, port_s = base.removeprefix("http://").split(":")
+        port = int(port_s)
+
+        # Cumulative chunks exceeding max_body_bytes -> HTTP 400 body_too_large.
+        chunk_a = b'{"protocolVersion":"moti.html-render.v1","pad":"' + (b"a" * 150)
+        chunk_b = (b"b" * 150) + b'"}'
+        status, body = self._send_raw_chunked_post(host, port, [
+            f"{len(chunk_a):x}\r\n".encode("ascii") + chunk_a + b"\r\n",
+            f"{len(chunk_b):x}\r\n".encode("ascii") + chunk_b + b"\r\n",
+            b"0\r\n\r\n",
+        ])
+        self.assertEqual((status, body["errorKind"], body["code"]), (400, "content_error", "body_too_large"))
+
+        # Single declared chunk header larger than max_body_bytes (no payload bytes sent) -> immediate HTTP 400.
+        status, body = self._send_raw_chunked_post(host, port, [b"400000\r\n"])
+        self.assertEqual((status, body["errorKind"], body["code"]), (400, "content_error", "body_too_large"))
+
+        # Empty chunked body -> HTTP 400 body_too_large.
+        status, body = self._send_raw_chunked_post(host, port, [b"0\r\n\r\n"])
+        self.assertEqual((status, body["errorKind"], body["code"]), (400, "content_error", "body_too_large"))
+
+        # Malformed hex chunk size -> HTTP 400 invalid_chunked_body.
+        status, body = self._send_raw_chunked_post(host, port, [b"-5\r\nhello\r\n0\r\n\r\n"])
+        self.assertEqual((status, body["errorKind"], body["code"]), (400, "content_error", "invalid_chunked_body"))
+
+        # Server remains healthy after rejected chunked requests.
+        health_status, health_body, _ = self.http(f"{base}/v1/health")
+        self.assertEqual((health_status, json.loads(health_body)["ok"]), (200, True))
 
 
 class LegacyWrapperTest(unittest.TestCase):

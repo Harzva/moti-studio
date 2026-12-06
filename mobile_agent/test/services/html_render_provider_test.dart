@@ -250,6 +250,71 @@ void main() {
       contentDigest: 'digest-1',
     );
 
+    test('POST /v1/render/html sends explicit Content-Length without chunked',
+        () async {
+      String? contentLengthHeader;
+      int? requestContentLength;
+      String? transferEncodingHeader;
+      bool? chunkedTransferEncoding;
+      List<int>? rawBodyBytes;
+      final server = await serve((request) async {
+        if (request.method == 'POST') {
+          contentLengthHeader =
+              request.headers.value(HttpHeaders.contentLengthHeader);
+          requestContentLength = request.contentLength;
+          transferEncodingHeader =
+              request.headers.value(HttpHeaders.transferEncodingHeader);
+          chunkedTransferEncoding = request.headers.chunkedTransferEncoding;
+          rawBodyBytes = await request.fold<List<int>>(
+            <int>[],
+            (acc, chunk) => acc..addAll(chunk),
+          );
+          await reply(
+            request,
+            200,
+            {
+              'success': true,
+              'artifactBase64': base64Encode(<int>[0, 1, 2, 3]),
+              'contentDigest': 'digest-utf8',
+              'verifiedCurrentRender': true,
+            },
+            drain: false,
+          );
+        }
+      });
+
+      final utf8Request = const HtmlRenderRequest(
+        sourceUrl: 'http://127.0.0.1/index.html',
+        viewportWidth: 1080,
+        viewportHeight: 1920,
+        format: HtmlRenderFormat.mp4,
+        projectFiles: {'index.html': '<h1>Moti 动画 ✨</h1>'},
+        contentDigest: 'digest-utf8',
+      );
+      await providerFor(server).render(utf8Request);
+
+      expect(rawBodyBytes, isNotNull);
+      expect(rawBodyBytes!.length, greaterThan(0));
+      expect(contentLengthHeader, isNotNull);
+      final parsedLength = int.tryParse(contentLengthHeader!);
+      expect(parsedLength, isNotNull);
+      expect(parsedLength, greaterThan(0));
+      expect(parsedLength, rawBodyBytes!.length);
+      expect(requestContentLength, rawBodyBytes!.length);
+      expect(chunkedTransferEncoding, isFalse);
+      expect(
+        transferEncodingHeader?.toLowerCase().contains('chunked') ?? false,
+        isFalse,
+      );
+      final decoded =
+          jsonDecode(utf8.decode(rawBodyBytes!)) as Map<String, dynamic>;
+      expect(decoded['protocolVersion'], 'moti.html-render.v1');
+      expect(
+        (decoded['request'] as Map<String, dynamic>)['projectFiles'],
+        {'index.html': '<h1>Moti 动画 ✨</h1>'},
+      );
+    });
+
     test('503 unknown status is infrastructure, not an HTML error', () async {
       final server = await serve((r) => reply(r, 503, {
             'success': false,

@@ -778,12 +778,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         worker = self.server.worker
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length <= 0 or length > worker.max_body_bytes:
-                if length > 0:
-                    self.rfile.read(min(length, worker.max_body_bytes))
-                raise content_error("request body is empty or exceeds the configured limit", "body_too_large")
-            raw = self.rfile.read(length)
+            raw = self._read_request_body(worker.max_body_bytes)
             try:
                 payload = json.loads(raw.decode("utf-8"))
             except (UnicodeDecodeError, ValueError) as error:
@@ -797,6 +792,82 @@ class Handler(BaseHTTPRequestHandler):
                                              "worker_internal_error"))
             return
         self._json(HTTPStatus.OK, response)
+
+    def _read_request_body(self, max_body_bytes: int) -> bytes:
+        te_headers = self.headers.get_all("Transfer-Encoding") or []
+        codings = [
+            token.strip().lower()
+            for header in te_headers
+            for token in header.split(",")
+            if token.strip()
+        ]
+        if codings:
+            if codings != ["chunked"]:
+                self.close_connection = True
+                raise content_error(
+                    f"unsupported Transfer-Encoding: {', '.join(codings)}",
+                    "unsupported_transfer_encoding",
+                )
+            return self._read_chunked_body(max_body_bytes)
+        raw_length = self.headers.get("Content-Length")
+        try:
+            length = int(raw_length) if raw_length is not None else 0
+        except ValueError as error:
+            self.close_connection = True
+            raise content_error("Content-Length must be a non-negative integer", "invalid_content_length") from error
+        if length <= 0 or length > max_body_bytes:
+            self.close_connection = True
+            raise content_error("request body is empty or exceeds the configured limit", "body_too_large")
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            self.close_connection = True
+            raise content_error("truncated request body", "truncated_body")
+        return raw
+
+    def _read_chunked_body(self, max_body_bytes: int) -> bytes:
+        max_line_bytes = 8192
+        max_trailer_lines = 64
+        chunks: List[bytes] = []
+        total = 0
+        while True:
+            size_line = self.rfile.readline(max_line_bytes + 1)
+            if not size_line or len(size_line) > max_line_bytes or not size_line.endswith(b"\n"):
+                self.close_connection = True
+                raise content_error("malformed chunked request body", "invalid_chunked_body")
+            size_token = size_line.split(b";", 1)[0].strip()
+            if not re.fullmatch(rb"[0-9A-Fa-f]+", size_token):
+                self.close_connection = True
+                raise content_error("malformed chunk size in chunked request body", "invalid_chunked_body")
+            chunk_size = int(size_token, 16)
+            if chunk_size == 0:
+                for _ in range(max_trailer_lines + 1):
+                    trailer = self.rfile.readline(max_line_bytes + 1)
+                    if trailer in (b"\r\n", b"\n", b""):
+                        break
+                    if len(trailer) > max_line_bytes or not trailer.endswith(b"\n"):
+                        self.close_connection = True
+                        raise content_error("malformed chunked trailer", "invalid_chunked_body")
+                else:
+                    self.close_connection = True
+                    raise content_error("too many chunked trailers", "invalid_chunked_body")
+                break
+            if chunk_size > max_body_bytes - total:
+                self.close_connection = True
+                raise content_error("request body is empty or exceeds the configured limit", "body_too_large")
+            chunk = self.rfile.read(chunk_size)
+            if len(chunk) != chunk_size:
+                self.close_connection = True
+                raise content_error("truncated chunked request body", "invalid_chunked_body")
+            crlf = self.rfile.readline(4)
+            if crlf not in (b"\r\n", b"\n"):
+                self.close_connection = True
+                raise content_error("missing CRLF after chunk data", "invalid_chunked_body")
+            chunks.append(chunk)
+            total += chunk_size
+        raw = b"".join(chunks)
+        if not raw:
+            raise content_error("request body is empty or exceeds the configured limit", "body_too_large")
+        return raw
 
     def _base_url(self) -> Optional[str]:
         host = self.headers.get("Host", "")
