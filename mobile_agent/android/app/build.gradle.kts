@@ -30,13 +30,13 @@ android {
     productFlavors {
         create("pure") {
             dimension = "distribution"
-            resValue("string", "app_name", "Moti Studio")
+            resValue("string", "app_name", "Moti")
         }
         create("devharness") {
             dimension = "distribution"
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
-            resValue("string", "app_name", "Moti Studio Dev")
+            resValue("string", "app_name", "Moti Dev")
         }
     }
 

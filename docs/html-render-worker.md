@@ -1,6 +1,6 @@
 # HTML Render Worker
 
-Moti Studio (formerly MobileCore/MobileCode) keeps the rendering boundary split by artifact cost:
+Moti (formerly MobileCore/MobileCode) keeps the rendering boundary split by artifact cost:
 
 | Output | Default backend | Runtime requirement |
 | --- | --- | --- |

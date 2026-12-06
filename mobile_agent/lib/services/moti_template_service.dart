@@ -64,7 +64,7 @@ class MotiScaffoldResult {
   final Map<String, dynamic> timeline;
 }
 
-/// Lists Moti Studio starter compositions and scaffolds editable workspaces.
+/// Lists Moti starter compositions and scaffolds editable workspaces.
 ///
 /// Assets load from Flutter's [AssetBundle] in the app. Headless tests and
 /// tooling can pass [assetRoot] (the `mobile_agent` package directory) so the

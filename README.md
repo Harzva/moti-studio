@@ -1,7 +1,7 @@
-# Moti Studio
+# Moti
 
 <p align="center">
-  <img src="mobile_agent/assets/icons/mobilecode-logo.svg" alt="Moti Studio logo" width="96">
+  <img src="mobile_agent/assets/icons/mobilecode-logo.svg" alt="Moti logo" width="96">
   <br />
   <strong>Mobile HTML Motion &amp; Video Harness</strong>
   <br />

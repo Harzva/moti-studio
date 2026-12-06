@@ -1,6 +1,6 @@
-# Moti Studio Architecture
+# Moti Architecture
 
-Moti Studio turns a phone into a motion-design director. The phone owns the
+Moti turns a phone into a motion-design director. The phone owns the
 workspace, the agent loop, live preview and a canvas draft export. A Mac
 runs the heavy, deterministic HyperFrames 0.9.61 renderer and the V4 media
 verifier. Mika and BotStudio reach the same Mac worker through a stdio MCP
@@ -8,7 +8,7 @@ server.
 
 ```mermaid
 flowchart LR
-  subgraph Phone["Moti Studio (Flutter app)"]
+  subgraph Phone["Moti (Flutter app)"]
     Agent["Agent loop + CodingDINO P0 harness"]
     WS["Workspace: index.html, Timeline.json"]
     Shell["Director shell (WebView)"]
@@ -227,7 +227,7 @@ Set `MOTI_HTML_WORKER_TOKEN` when the worker requires a bearer token.
 2. Forward the port to the phone so the app talks to its own loopback:
    - In-app SSH (dartssh2) or Termux: `ssh -N -L 8790:127.0.0.1:8790 <user>@<mac-host>`
    - Android emulator or USB device: `adb reverse tcp:8790 tcp:8790`
-3. In Moti Studio, keep the Render Worker endpoint at
+3. In Moti, keep the Render Worker endpoint at
    `http://127.0.0.1:8790/v1/render/html` and press **Test Connection**
    (`GET /v1/health`). Loopback cleartext is permitted by the Android network
    security config, so no TLS is needed inside the tunnel.
